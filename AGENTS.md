@@ -31,6 +31,7 @@ use the editor.
 
 ## Project rules
 
-- Preview phase: all store data (products, cart, orders, coupons, payment methods, team, login) lives in `src/lib/store.tsx` React context persisted to localStorage — why: the owner asked for a clickable preview first; swap this layer for Lovable Cloud tables when going live.
+- Store data (cart, admin edits, team, login, order tracking copy) still lives in `src/lib/store.tsx` localStorage; Razorpay payments use Lovable Cloud `products`/`coupons`/`orders` tables, which are the price source for online payment — why: money must be computed and verified on the server; move the rest to Cloud next.
+- Razorpay: only `confirmOrderPaid` in `src/lib/razorpay.server.ts` marks an order paid, by reading Razorpay's order; checkout, return and `/api/public/razorpay-webhook` all call it — why: the browser can't be trusted.
 - Price, coupon and delivery-date rules live only in `src/lib/pricing.ts` with tests in `src/test/pricing.test.ts` — why: one place to change money rules.
 - Checkout shows only payment methods the admin has enabled; online methods must never mark an order paid without a real provider confirmation — why: no fake payments.

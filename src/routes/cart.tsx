@@ -11,6 +11,23 @@ import { checkCoupon, FREE_DELIVERY_ABOVE, orderTotals } from "@/lib/pricing";
 import { useStore } from "@/lib/store";
 import type { Coupon } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useServerFn } from "@tanstack/react-start";
+import { confirmRazorpayPayment, startRazorpayPayment } from "@/lib/payments.functions";
+
+declare global {
+  interface Window { Razorpay?: any }
+}
+
+function loadRazorpay(): Promise<boolean> {
+  if (window.Razorpay) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const s = document.createElement("script");
+    s.src = "https://checkout.razorpay.com/v1/checkout.js";
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.body.appendChild(s);
+  });
+}
 
 export const Route = createFileRoute("/cart")({
   head: () => ({
@@ -35,6 +52,9 @@ function CartPage() {
   const enabledMethods = paymentMethods.filter((m) => m.enabled);
   const [methodId, setMethodId] = useState<string>("");
   const [gatewayOpen, setGatewayOpen] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const startPay = useServerFn(startRazorpayPayment);
+  const confirmPay = useServerFn(confirmRazorpayPayment);
 
   useEffect(() => {
     if (!enabledMethods.some((m) => m.id === methodId)) setMethodId(enabledMethods[0]?.id ?? "");
@@ -74,6 +94,10 @@ function CartPage() {
     if (err) { toast.error(err); return; }
     if (!method) { toast.error("No payment option is available right now"); return; }
     saveAddress(address);
+    if (method.id === "razorpay") {
+      void payWithRazorpay();
+      return;
+    }
     if (method.kind === "online") {
       setGatewayOpen(true);
       return;
@@ -97,6 +121,57 @@ function CartPage() {
     toast.success("Order placed!", { description: `Order #${order.id}` });
     navigate({ to: "/order/$id", params: { id: order.id } });
   };
+
+  async function payWithRazorpay() {
+    setPaying(true);
+    try {
+      const ok = await loadRazorpay();
+      if (!ok || !window.Razorpay) throw new Error("Couldn't open Razorpay. Check your internet and try again.");
+      const p = await startPay({
+        data: {
+          items: lines.map((l) => ({ productId: l.productId, size: l.size, qty: l.qty })),
+          ...(coupon ? { couponCode: coupon.code } : {}),
+          address: { ...address, phone: address.phone.replace(/\D/g, "") },
+        },
+      });
+      let done = false;
+      const finish = async () => {
+        if (done) return;
+        const r = await confirmPay({ data: { orderId: p.orderId } });
+        if (!r.paid) { setPaying(false); return; }
+        done = true;
+        const order = placeOrder({
+          items: p.items.map((i) => ({
+            ...i,
+            image: products.find((x) => x.id === i.productId)?.images[0] ?? "",
+          })),
+          ...p.totals,
+          ...(p.couponCode ? { couponCode: p.couponCode } : {}),
+          payment: "razorpay",
+          paymentLabel: `Razorpay · paid (${p.code})`,
+          address,
+        });
+        toast.success("Payment received!", { description: `Order #${p.code}` });
+        navigate({ to: "/order/$id", params: { id: order.id } });
+      };
+      const rzp = new window.Razorpay({
+        key: p.keyId,
+        order_id: p.rzpOrderId,
+        amount: p.amount,
+        currency: p.currency,
+        name: "KIVO",
+        prefill: { name: address.name, contact: address.phone },
+        theme: { color: "#C9A24B" },
+        handler: () => { void finish(); },
+        modal: { ondismiss: () => { void finish(); } },
+      });
+      rzp.on("payment.failed", (res: any) => toast.error(res?.error?.description ?? "Payment failed"));
+      rzp.open();
+    } catch (e) {
+      setPaying(false);
+      toast.error(e instanceof Error ? e.message : "Payment could not start");
+    }
+  }
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10">
@@ -212,8 +287,8 @@ function CartPage() {
               <span className="text-sm">Total</span>
               <span className="text-2xl font-bold">{formatINR(totals.total)}</span>
             </div>
-            <Button variant="gold" size="xl" className="mt-5 w-full" onClick={submit} disabled={!method}>
-              <Lock /> {method?.kind === "cod" ? "Place Order" : "Pay Now"}
+            <Button variant="gold" size="xl" className="mt-5 w-full" onClick={submit} disabled={!method || paying}>
+              <Lock /> {paying ? "Opening payment…" : method?.kind === "cod" ? "Place Order" : "Pay Now"}
             </Button>
             <p className="mt-3 text-center text-[0.7rem] text-ink-muted">Secure checkout · {enabledMethods.map((m) => m.name).join(" · ")}</p>
           </div>

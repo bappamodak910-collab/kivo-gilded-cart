@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -19,12 +19,21 @@ export const Route = createFileRoute("/login")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
+  validateSearch: (s: Record<string, unknown>): { redirect?: string | undefined } => {
+    const r = typeof s["redirect"] === "string" ? s["redirect"] : "";
+    return r.startsWith("/") && !r.startsWith("//") && !r.startsWith("/login") ? { redirect: r } : {};
+  },
   component: Login,
 });
 
 function Login() {
   const { login, user } = useStore();
   const navigate = useNavigate();
+  const router = useRouter();
+  const { redirect } = Route.useSearch();
+  const goBack = () => (redirect ? router.history.push(redirect) : navigate({ to: "/profile" }));
+  const [err, setErr] = useState("");
+  const [expired, setExpired] = useState(false);
   const [step, setStep] = useState<"email" | "otp">("email");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -33,8 +42,9 @@ function Login() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (user) navigate({ to: "/profile" });
-  }, [user, navigate]);
+    if (user) goBack();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
 
   useEffect(() => {
     if (timer <= 0) return;
@@ -51,7 +61,11 @@ function Login() {
       options: { shouldCreateUser: true, data: { name: name.trim() } },
     });
     setBusy(false);
-    if (error) { toast.error(error.message); return; }
+    if (error) {
+      const m = error.status === 429 ? "Too many codes requested. Please wait a minute and try again." : "We couldn't send the code. Check your Gmail address and try again.";
+      setErr(m); toast.error(m); return;
+    }
+    setErr(""); setExpired(false); setOtp("");
     setEmail(e);
     setStep("otp");
     setTimer(60);
@@ -63,10 +77,14 @@ function Login() {
     setBusy(true);
     const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: "email" });
     setBusy(false);
-    if (error || !data.user) { toast.error("Wrong or expired code"); setOtp(""); return; }
+    if (error || !data.user) {
+      const isExpired = /expired/i.test(error?.message ?? "") || error?.code === "otp_expired";
+      const m = isExpired ? "This code has expired. Send a new code to continue." : "That code is wrong. Check the 6 digits in your email and try again.";
+      setExpired(isExpired); setErr(m); setOtp(""); return;
+    }
     login("", name.trim() || (data.user.user_metadata?.["name"] as string | undefined) || "", email);
     toast.success("You're logged in");
-    navigate({ to: "/profile" });
+    goBack();
   };
 
   return (
@@ -91,6 +109,7 @@ function Login() {
               <span className="text-xs font-bold">Your name (optional)</span>
               <Input className="mt-1.5 h-11" value={name} onChange={(e) => setName(e.target.value)} placeholder="Riya Sen" autoComplete="name" />
             </label>
+            {err && <p role="alert" className="text-sm text-destructive">{err}</p>}
             <Button type="submit" variant="gold" size="xl" className="w-full" disabled={busy}>{busy ? "Sending…" : "Get OTP"}</Button>
           </form>
         ) : (
@@ -107,6 +126,12 @@ function Login() {
                 {[0, 1, 2, 3, 4, 5].map((i) => <InputOTPSlot key={i} index={i} className="size-11 text-base" />)}
               </InputOTPGroup>
             </InputOTP>
+            {err && (
+              <div role="alert" className="rounded-sm border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                {err}
+                {expired && <Button variant="gold" className="mt-3 w-full" disabled={busy} onClick={() => void sendOtp()}>Send a new code</Button>}
+              </div>
+            )}
             <Button variant="gold" size="xl" className="w-full" onClick={() => void verify(otp)} disabled={otp.length !== 6 || busy}>Verify & continue</Button>
             <button disabled={timer > 0 || busy} onClick={() => void sendOtp()} className="w-full text-center text-xs font-semibold text-muted-foreground disabled:opacity-60">
               {timer > 0 ? `Resend code in ${timer}s` : "Resend code"}

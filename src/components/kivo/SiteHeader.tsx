@@ -54,7 +54,7 @@ export function SiteHeader() {
           </Link>
           <Link
             to={user ? "/profile" : "/login"}
-            search={user || here.startsWith("/login") ? undefined : { redirect: here }}
+            search={user ? {} : { redirect: here.startsWith("/login") ? undefined : here }}
             className="grid size-10 place-items-center rounded-full hover:bg-secondary"
             aria-label={user ? "My profile" : "Log in"}
           >

@@ -1,3 +1,4 @@
+import { supabase } from "@/integrations/supabase/client";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRight, LogOut, MapPin, Package } from "lucide-react";
 import { toast } from "sonner";
@@ -38,7 +39,7 @@ function Profile() {
     );
   }
 
-  const mine = orders.filter((o) => o.address.phone === user.phone);
+  const mine = user.phone ? orders.filter((o) => o.address.phone === user.phone) : orders;
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
@@ -48,7 +49,7 @@ function Profile() {
         </div>
         <div className="min-w-0">
           <p className="truncate font-display text-2xl">{user.name || "KIVO member"}</p>
-          <p className="text-sm text-ink-muted">+91 {user.phone}</p>
+          <p className="text-sm text-ink-muted">{user.email ?? `+91 ${user.phone}`}</p>
         </div>
       </div>
 
@@ -62,7 +63,7 @@ function Profile() {
           {mine.length === 0 ? (
             <div className="rounded-sm border border-dashed border-border p-10 text-center">
               <p className="font-semibold">No orders yet</p>
-              <p className="mt-1 text-sm text-muted-foreground">Orders placed with +91 {user.phone} show up here.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Orders placed from this account show up here.</p>
               <Button asChild className="mt-4"><Link to="/shop">Start shopping</Link></Button>
             </div>
           ) : (
@@ -103,7 +104,7 @@ function Profile() {
       <Button
         variant="ghost"
         className="mt-10 w-full text-destructive hover:text-destructive"
-        onClick={() => { logout(); toast.success("Logged out"); navigate({ to: "/" }); }}
+        onClick={() => { logout(); void supabase.auth.signOut(); toast.success("Logged out"); navigate({ to: "/" }); }}
       >
         <LogOut /> Logout
       </Button>

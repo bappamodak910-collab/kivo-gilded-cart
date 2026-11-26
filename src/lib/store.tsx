@@ -16,7 +16,7 @@ interface State {
   coupons: Coupon[];
   paymentMethods: PaymentMethod[];
   team: string[];
-  user: { phone: string; name: string } | null;
+  user: { phone: string; name: string; email?: string } | null;
   savedAddress: Address | null;
   seller: Seller | null;
   adminEmail: string | null;
@@ -125,7 +125,7 @@ interface StoreApi extends State {
   clearCart: () => void;
   placeOrder: (order: Omit<Order, "id" | "createdAt" | "status">) => Order;
   setOrderStatus: (id: string, status: OrderStatus) => void;
-  login: (phone: string, name: string) => void;
+  login: (phone: string, name: string, email?: string) => void;
   logout: () => void;
   saveAddress: (a: Address) => void;
   upsertProduct: (p: Product) => void;
@@ -265,10 +265,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       setOrderStatus: (id, status) =>
         setState((s) => ({ ...s, orders: s.orders.map((o) => (o.id === id ? { ...o, status } : o)) })),
-      login: (phone, name) =>
+      login: (phone, name, email) =>
         setState((s) => ({
           ...s,
-          user: { phone, name },
+          user: { phone, name, ...(email ? { email } : {}) },
           savedAddress: s.savedAddress
             ? { ...s.savedAddress, phone: s.savedAddress.phone || phone, name: s.savedAddress.name || name }
             : null,

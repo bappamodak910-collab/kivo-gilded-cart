@@ -209,7 +209,7 @@ function CartPage() {
           <section>
             <div className="flex items-baseline justify-between">
               <p className="eyebrow text-gold">Delivery address</p>
-              {!user && <Link to="/login" className="text-xs font-semibold underline underline-offset-4">Log in (optional)</Link>}
+              {!user && <Link to="/login" search={{ redirect: "/cart" }} className="text-xs font-semibold underline underline-offset-4">Log in (optional)</Link>}
             </div>
             {!user && <p className="mt-1 text-xs text-muted-foreground">Checking out as guest — no account needed.</p>}
             <div className="mt-3 rounded-sm border border-border bg-card p-4">

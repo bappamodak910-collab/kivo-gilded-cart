@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { Search, ShoppingBag, User } from "lucide-react";
 import { Logo } from "./Logo";
 import { PincodeBadge } from "./PincodeBadge";
@@ -33,6 +33,7 @@ function SearchBox({ className }: { className?: string }) {
 
 export function SiteHeader() {
   const { cartCount, user } = useStore();
+  const here = useLocation({ select: (l) => l.href });
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur">
       <div className="bg-ink py-1.5 text-center text-[0.7rem] font-semibold tracking-[0.16em] text-ink-foreground uppercase">
@@ -53,6 +54,7 @@ export function SiteHeader() {
           </Link>
           <Link
             to={user ? "/profile" : "/login"}
+            search={user || here.startsWith("/login") ? undefined : { redirect: here }}
             className="grid size-10 place-items-center rounded-full hover:bg-secondary"
             aria-label={user ? "My profile" : "Log in"}
           >

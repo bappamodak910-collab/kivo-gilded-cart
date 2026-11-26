@@ -34,7 +34,7 @@ function Profile() {
       <div className="mx-auto max-w-md px-4 py-24 text-center">
         <h1 className="text-3xl">Your KIVO account</h1>
         <p className="mt-2 text-sm text-muted-foreground">Log in with your mobile number to see orders and track parcels.</p>
-        <Button asChild variant="gold" size="xl" className="mt-6"><Link to="/login">Log in with OTP</Link></Button>
+        <Button asChild variant="gold" size="xl" className="mt-6"><Link to="/login" search={{ redirect: "/profile" }}>Log in with OTP</Link></Button>
       </div>
     );
   }

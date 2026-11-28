@@ -137,7 +137,14 @@ function OrdersTab() {
               <p className="mt-1 text-xs text-muted-foreground">
                 {o.address.name} · +91 {o.address.phone} · {o.address.city} {o.address.pincode}
               </p>
-              <p className="mt-1 truncate text-xs">{o.items.map((i) => `${i.name} (${i.size}) ×${i.qty}`).join(", ")}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {o.items.map((i, k) => (
+                  <div key={k} className="flex items-center gap-2 rounded-sm border border-border p-1 pr-2">
+                    <img src={i.image} alt={i.name} className="size-12 rounded-sm object-cover" />
+                    <span className="text-xs">{i.name} ({i.size}) ×{i.qty}</span>
+                  </div>
+                ))}
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <Select value={o.status} onValueChange={(v) => { setOrderStatus(o.id, v as OrderStatus); toast.success(`#${o.id} → ${STATUS_STEPS.find((s) => s.id === v)?.label}`); }}>

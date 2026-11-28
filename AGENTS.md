@@ -35,3 +35,4 @@ use the editor.
 - Razorpay: only `confirmOrderPaid` in `src/lib/razorpay.server.ts` marks an order paid, by reading Razorpay's order; checkout, return and `/api/public/razorpay-webhook` all call it — why: the browser can't be trusted.
 - Price, coupon and delivery-date rules live only in `src/lib/pricing.ts` with tests in `src/test/pricing.test.ts` — why: one place to change money rules.
 - Checkout shows only payment methods the admin has enabled; online methods must never mark an order paid without a real provider confirmation — why: no fake payments.
+- Order alert recipients live in store.tsx `alertEmails` (localStorage) until order emails move to Lovable Cloud — why: sending needs an email domain first.

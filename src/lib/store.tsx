@@ -16,6 +16,7 @@ interface State {
   coupons: Coupon[];
   paymentMethods: PaymentMethod[];
   team: string[];
+  alertEmails: string[];
   user: { phone: string; name: string; email?: string } | null;
   savedAddress: Address | null;
   seller: Seller | null;
@@ -86,6 +87,7 @@ const initialState = (): State => ({
   coupons: DEFAULT_COUPONS,
   paymentMethods: DEFAULT_PAYMENT_METHODS,
   team: [OWNER_EMAIL],
+  alertEmails: [OWNER_EMAIL],
   user: null,
   savedAddress: null,
   seller: null,
@@ -135,6 +137,8 @@ interface StoreApi extends State {
   removePaymentMethod: (id: string) => void;
   inviteTeam: (email: string) => void;
   removeTeam: (email: string) => void;
+  addAlertEmail: (email: string) => void;
+  removeAlertEmail: (email: string) => void;
   adminLogin: (email: string) => boolean;
   adminLogout: () => void;
   sellerLogin: (s: Seller) => void;
@@ -303,6 +307,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState((s) => ({ ...s, team: s.team.includes(email) ? s.team : [...s.team, email] })),
       removeTeam: (email) =>
         setState((s) => ({ ...s, team: email === OWNER_EMAIL ? s.team : s.team.filter((e) => e !== email) })),
+      addAlertEmail: (email) =>
+        setState((s) => ({ ...s, alertEmails: s.alertEmails.includes(email) ? s.alertEmails : [...s.alertEmails, email] })),
+      removeAlertEmail: (email) =>
+        setState((s) => ({ ...s, alertEmails: s.alertEmails.filter((e) => e !== email) })),
       adminLogin: (email) => {
         const clean = email.trim().toLowerCase();
         if (!state.team.includes(clean)) return false;

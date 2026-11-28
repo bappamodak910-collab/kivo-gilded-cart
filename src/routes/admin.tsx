@@ -367,6 +367,45 @@ function TeamTab() {
           </li>
         ))}
       </ul>
+      <AlertEmails />
     </div>
+  );
+}
+
+function AlertEmails() {
+  const { team, alertEmails, addAlertEmail, removeAlertEmail } = useStore();
+  const [email, setEmail] = useState("");
+  const add = (v: string) => {
+    const e = v.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { toast.error("Enter a valid email"); return; }
+    addAlertEmail(e); toast.success(`${e} will get new order emails`); setEmail("");
+  };
+  const suggestions = team.filter((t) => !alertEmails.includes(t));
+  return (
+    <section className="space-y-3 border-t border-border pt-6">
+      <div>
+        <h3 className="text-lg font-semibold">New order email alerts</h3>
+        <p className="text-xs text-muted-foreground">These addresses get an email for every new order.</p>
+      </div>
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); add(email); }}>
+        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="alerts@gmail.com" aria-label="Alert email" />
+        <Button type="submit">Add</Button>
+      </form>
+      {suggestions.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {suggestions.map((t) => <Button key={t} size="sm" variant="outline" onClick={() => add(t)}>+ {t}</Button>)}
+        </div>
+      )}
+      {alertEmails.length === 0 ? <p className="text-sm text-muted-foreground">No one gets order emails right now.</p> : (
+        <ul className="divide-y divide-border rounded-sm border border-border bg-card">
+          {alertEmails.map((t) => (
+            <li key={t} className="flex items-center justify-between p-3 text-sm">
+              <span className="min-w-0 truncate">{t}</span>
+              <button onClick={() => removeAlertEmail(t)} className="text-muted-foreground hover:text-destructive" aria-label={`Stop alerts to ${t}`}><Trash2 className="size-4" /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

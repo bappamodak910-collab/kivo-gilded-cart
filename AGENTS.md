@@ -31,6 +31,7 @@ use the editor.
 
 ## Project rules
 
+- Load the storefront catalog from `/data/products.json` in the shared store, validating rows and retaining explicit browser-local edits/deletions; keep bundled products as an offline fallback — why: all catalog views share static data without changing server-verified payment prices.
 - Store data (cart, admin edits, team, login, order tracking copy) still lives in `src/lib/store.tsx` localStorage; Razorpay payments use Lovable Cloud `products`/`coupons`/`orders` tables, which are the price source for online payment — why: money must be computed and verified on the server; move the rest to Cloud next.
 - Razorpay: only `confirmOrderPaid` in `src/lib/razorpay.server.ts` marks an order paid, by reading Razorpay's order; checkout, return and `/api/public/razorpay-webhook` all call it — why: the browser can't be trusted.
 - Price, coupon and delivery-date rules live only in `src/lib/pricing.ts` with tests in `src/test/pricing.test.ts` — why: one place to change money rules.

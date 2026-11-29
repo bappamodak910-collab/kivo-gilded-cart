@@ -3,6 +3,7 @@ import { DEFAULT_PRODUCTS, DEFAULT_PRODUCT_IMAGES } from "./products";
 import { DEFAULT_COUPONS } from "./pricing";
 import type { Address, CartItem, Coupon, Order, OrderStatus, PaymentMethod, Product, Seller, Size } from "./types";
 import { detectLocation } from "./location";
+import { legacyProductOverrides, loadCatalog, mergeCatalog } from "./catalog";
 
 const STORAGE_KEY = "kivo-preview-v1";
 const GEO_ASKED_KEY = "kivo-geo-asked";
@@ -11,6 +12,8 @@ export const OWNER_EMAIL = "owner@kivo.in";
 
 interface State {
   products: Product[];
+  productOverrides: Product[];
+  deletedProductIds: string[];
   cart: CartItem[];
   orders: Order[];
   coupons: Coupon[];
@@ -82,6 +85,8 @@ export const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [
 
 const initialState = (): State => ({
   products: DEFAULT_PRODUCTS,
+  productOverrides: [],
+  deletedProductIds: [],
   cart: [],
   orders: seedOrders(),
   coupons: DEFAULT_COUPONS,
@@ -99,10 +104,8 @@ function loadState(): State | null {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as State;
-    // Bundled photos get new URLs on each release; re-attach them to the built-in products.
-    parsed.products = parsed.products.map((p) =>
-      DEFAULT_PRODUCT_IMAGES[p.id] ? { ...p, images: DEFAULT_PRODUCT_IMAGES[p.id]! } : p,
-    );
+    parsed.productOverrides ??= legacyProductOverrides(parsed.products, DEFAULT_PRODUCTS);
+    parsed.deletedProductIds ??= DEFAULT_PRODUCTS.filter((p) => !parsed.products.some((row) => row.id === p.id)).map((p) => p.id);
     parsed.orders = parsed.orders.map((o) => ({
       ...o,
       items: o.items.map((i) => {
@@ -154,9 +157,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const skipSave = useRef(false);
 
   useEffect(() => {
+    const controller = new AbortController();
     const saved = loadState();
     if (saved) setState(saved);
-    setReady(true);
+    void loadCatalog(controller.signal)
+      .then((catalog) => {
+        if (controller.signal.aborted) return;
+        setState((s) => ({ ...s, products: mergeCatalog(catalog, s.productOverrides, s.deletedProductIds) }));
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) console.error("Static catalog unavailable; using saved catalog", error);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setReady(true);
+      });
     const onStorage = (e: StorageEvent) => {
       if (e.key !== STORAGE_KEY) return;
       const next = loadState();
@@ -166,7 +180,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    return () => {
+      controller.abort();
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   useEffect(() => {
@@ -256,15 +273,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           createdAt: new Date().toISOString(),
           status: "placed",
         };
-        setState((s) => ({
-          ...s,
-          orders: [order, ...s.orders],
-          cart: [],
-          products: s.products.map((p) => {
+        setState((s) => {
+          const products = s.products.map((p) => {
             const bought = order.items.filter((i) => i.productId === p.id).reduce((n, i) => n + i.qty, 0);
             return bought ? { ...p, stock: Math.max(0, p.stock - bought) } : p;
-          }),
-        }));
+          });
+          const purchased = products.filter((p) => order.items.some((i) => i.productId === p.id));
+          return {
+            ...s,
+            orders: [order, ...s.orders],
+            cart: [],
+            products,
+            productOverrides: [...s.productOverrides.filter((p) => !purchased.some((row) => row.id === p.id)), ...purchased],
+          };
+        });
         return order;
       },
       setOrderStatus: (id, status) =>
@@ -282,11 +304,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       upsertProduct: (p) =>
         setState((s) => ({
           ...s,
+          productOverrides: [...s.productOverrides.filter((x) => x.id !== p.id), p],
+          deletedProductIds: s.deletedProductIds.filter((id) => id !== p.id),
           products: s.products.some((x) => x.id === p.id)
             ? s.products.map((x) => (x.id === p.id ? p : x))
             : [p, ...s.products],
         })),
-      removeProduct: (id) => setState((s) => ({ ...s, products: s.products.filter((p) => p.id !== id) })),
+      removeProduct: (id) => setState((s) => ({
+        ...s,
+        products: s.products.filter((p) => p.id !== id),
+        productOverrides: s.productOverrides.filter((p) => p.id !== id),
+        deletedProductIds: [...new Set([...s.deletedProductIds, id])],
+      })),
       upsertCoupon: (c) =>
         setState((s) => ({
           ...s,

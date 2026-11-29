@@ -1,5 +1,6 @@
 # KIVO roadmap
 
+- [x] Load catalog from public/data/products.json and verify shop, product, and cart views
 - [x] Design system (black, white, gold) + sample products
 - [x] Home, shop, product pages
 - [x] OTP login (preview) + profile with orders & saved address

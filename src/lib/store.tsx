@@ -3,7 +3,8 @@ import { DEFAULT_PRODUCTS, DEFAULT_PRODUCT_IMAGES } from "./products";
 import { DEFAULT_COUPONS } from "./pricing";
 import type { Address, CartItem, Coupon, Order, OrderStatus, PaymentMethod, Product, Seller, Size } from "./types";
 import { detectLocation } from "./location";
-import { legacyProductOverrides, loadCatalog, mergeCatalog } from "./catalog";
+import { CatalogClient, legacyProductOverrides, mergeCatalog } from "./catalog";
+import type { Category } from "./types";
 
 const STORAGE_KEY = "kivo-preview-v1";
 const GEO_ASKED_KEY = "kivo-geo-asked";
@@ -121,6 +122,7 @@ function loadState(): State | null {
 
 interface StoreApi extends State {
   ready: boolean;
+  ensureCatalog: (category?: Category, productId?: string) => Promise<void>;
   cartCount: number;
   locating: boolean;
   locate: () => Promise<void>;
@@ -155,21 +157,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [locating, setLocating] = useState(false);
   const skipSave = useRef(false);
+  const [catalogClient] = useState(() => new CatalogClient());
+  const ensureCatalog = useCallback(async (category?: Category, productId?: string) => {
+    const rows = await catalogClient.load(category, productId);
+    setState((s) => {
+      const loadedCategories = new Set(rows.map((p) => p.category));
+      const base = [...s.products.filter((p) => !loadedCategories.has(p.category)), ...rows];
+      return { ...s, products: mergeCatalog(base, s.productOverrides, s.deletedProductIds) };
+    });
+  }, [catalogClient]);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     const saved = loadState();
     if (saved) setState(saved);
-    void loadCatalog(controller.signal)
-      .then((catalog) => {
-        if (controller.signal.aborted) return;
-        setState((s) => ({ ...s, products: mergeCatalog(catalog, s.productOverrides, s.deletedProductIds) }));
+    void catalogClient.index()
+      .then((index) => {
+        if (!active) return;
+        const previews = index.flatMap((entry) => entry.preview).map(({ isNew, ...p }) => ({ ...p, ...(isNew === undefined ? {} : { isNew }) }));
+        setState((s) => ({ ...s, products: mergeCatalog([
+          ...previews,
+          ...s.products.filter((p) => s.cart.some((item) => item.productId === p.id) && !previews.some((row) => row.id === p.id)),
+        ], s.productOverrides, s.deletedProductIds) }));
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) console.error("Static catalog unavailable; using saved catalog", error);
+        if (active) console.error("Static catalog unavailable; using saved catalog", error);
       })
       .finally(() => {
-        if (!controller.signal.aborted) setReady(true);
+        if (active) setReady(true);
       });
     const onStorage = (e: StorageEvent) => {
       if (e.key !== STORAGE_KEY) return;
@@ -181,10 +196,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener("storage", onStorage);
     return () => {
-      controller.abort();
+      active = false;
       window.removeEventListener("storage", onStorage);
     };
-  }, []);
+  }, [catalogClient]);
 
   useEffect(() => {
     if (!ready) return;
@@ -233,6 +248,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       ready,
+      ensureCatalog,
       locating,
       cartCount: state.cart.reduce((n, i) => n + i.qty, 0),
       locate,
@@ -350,7 +366,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       sellerLogin: (seller) => setState((s) => ({ ...s, seller })),
       sellerLogout: () => setState((s) => ({ ...s, seller: null })),
     }),
-    [state, ready, locating, locate],
+    [state, ready, locating, locate, ensureCatalog],
   );
 
   return <StoreContext.Provider value={api}>{children}</StoreContext.Provider>;

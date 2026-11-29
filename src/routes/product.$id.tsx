@@ -10,6 +10,7 @@ import { deliveryEstimate, isValidPincode } from "@/lib/pricing";
 import { useStore } from "@/lib/store";
 import type { Size } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useCatalog } from "@/hooks/use-catalog";
 
 const ALL_SIZES: Size[] = ["S", "M", "L", "XL"];
 
@@ -35,16 +36,17 @@ export const Route = createFileRoute("/product/$id")({
 function ProductPage() {
   const { id } = Route.useParams();
   const { products, ready, addToCart, savedAddress, setPincode, locate, locating } = useStore();
+  const { loading, error, retry } = useCatalog(undefined, id);
   const navigate = useNavigate();
   const product = products.find((p) => p.id === id);
   const [active, setActive] = useState(0);
   const [size, setSize] = useState<Size | null>(null);
   const [pin, setPin] = useState("");
 
-  if (!product) {
+  if (!product || loading || error) {
     return (
       <div className="mx-auto max-w-md px-4 py-24 text-center">
-        {ready ? (
+        {error ? <><p role="alert">{error}</p><Button className="mt-4" onClick={retry}>Try again</Button></> : ready && !loading ? (
           <>
             <h1 className="text-3xl">This piece isn't here</h1>
             <p className="mt-2 text-sm text-muted-foreground">It may have sold out or been removed.</p>

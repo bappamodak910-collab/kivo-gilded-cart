@@ -1,0 +1,47 @@
+[
+  {
+    "id": "noir-oversized-tee",
+    "name": "Noir Oversized Tee",
+    "category": "oversized",
+    "price": 899,
+    "mrp": 1499,
+    "images": [
+      "/data/images/p-oversized-black.jpg",
+      "/data/images/p-tee-cream.jpg",
+      "/data/images/p-graphic-olive.jpg"
+    ],
+    "description": "Our signature drop-shoulder tee with a tiny gold monogram on the chest.",
+    "fabric": "240 GSM combed cotton, bio-washed for a soft hand-feel.",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL"
+    ],
+    "stock": 42,
+    "seller": "KIVO",
+    "isNew": true
+  },
+  {
+    "id": "higher-ground-tee",
+    "name": "Higher Ground Graphic Tee",
+    "category": "oversized",
+    "price": 999,
+    "mrp": 1599,
+    "images": [
+      "/data/images/p-graphic-olive.jpg",
+      "/data/images/p-oversized-black.jpg"
+    ],
+    "description": "Olive oversized tee with a fine gold line-art print on the front.",
+    "fabric": "240 GSM cotton, puff-free soft print that won't crack.",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL"
+    ],
+    "stock": 25,
+    "seller": "Urban Loom, Kolkata",
+    "isNew": true
+  }
+]

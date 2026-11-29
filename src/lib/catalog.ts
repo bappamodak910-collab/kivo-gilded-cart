@@ -1,7 +1,8 @@
 import { z } from "zod";
-import type { Product } from "./types";
+import type { Category, Product } from "./types";
 
-export const CATALOG_URL = "/data/products.json";
+export const CATALOG_URL = "/data/categories.json";
+export const PAGE_SIZE = 40;
 
 const productSchema = z.object({
   id: z.string().min(1),
@@ -26,10 +27,65 @@ export function parseCatalog(value: unknown): Product[] {
   return rows.map(({ isNew, ...row }) => ({ ...row, ...(isNew === undefined ? {} : { isNew }) }));
 }
 
-export async function loadCatalog(signal?: AbortSignal): Promise<Product[]> {
-  const response = await fetch(CATALOG_URL, { cache: "no-cache", ...(signal ? { signal } : {}) });
+async function readJson(url: string): Promise<unknown> {
+  const response = await fetch(url, { cache: "no-cache" });
   if (!response.ok) throw new Error(`Catalog request failed (${response.status})`);
-  return parseCatalog(await response.json());
+  return response.json();
+}
+
+const indexSchema = z.array(z.object({
+  id: z.enum(["t-shirts", "shirts", "oversized"]),
+  label: z.string().min(1),
+  file: z.string().regex(/^\/data\/[a-z0-9-]+\.json$/),
+  count: z.number().int().nonnegative(),
+  preview: z.array(productSchema).max(2),
+}));
+export type CatalogIndex = z.infer<typeof indexSchema>;
+
+export class CatalogClient {
+  private indexRequest: Promise<CatalogIndex> | undefined;
+  private files = new Map<string, Promise<Product[]>>();
+
+  index(): Promise<CatalogIndex> {
+    this.indexRequest ??= readJson(CATALOG_URL).then((data) => {
+      const index = indexSchema.parse(data);
+      if (new Set(index.map((entry) => entry.id)).size !== index.length) throw new Error("Duplicate categories");
+      for (const entry of index) {
+        if (entry.preview.some((p) => p.category !== entry.id)) throw new Error("Invalid category preview");
+      }
+      return index;
+    }).catch((error: unknown) => { this.indexRequest = undefined; throw error; });
+    return this.indexRequest;
+  }
+
+  async load(category?: Category, productId?: string): Promise<Product[]> {
+    const index = await this.index();
+    const hinted = productId ? index.find((entry) => entry.preview.some((p) => p.id === productId))?.id : undefined;
+    const selected = index.filter((entry) => !category || category === "new" || entry.id === category);
+    const ordered = hinted ? [...selected.filter((e) => e.id === hinted), ...selected.filter((e) => e.id !== hinted)] : selected;
+    const results: Product[] = [];
+    for (const entry of ordered) {
+      let request = this.files.get(entry.file);
+      if (!request) {
+        request = readJson(entry.file).then((data) => {
+          const rows = parseCatalog(data);
+          if (rows.some((p) => p.category !== entry.id)) throw new Error("Product category does not match its file");
+          return rows;
+        }).catch((error: unknown) => { this.files.delete(entry.file); throw error; });
+        this.files.set(entry.file, request);
+      }
+      const rows = await request;
+      results.push(...rows);
+      if (productId && rows.some((p) => p.id === productId)) break;
+    }
+    return results;
+  }
+}
+
+export function catalogPage(products: Product[], requestedPage: number) {
+  const pages = Math.max(1, Math.ceil(products.length / PAGE_SIZE));
+  const page = Math.min(pages, Math.max(1, Number.isFinite(requestedPage) ? Math.floor(requestedPage) : 1));
+  return { page, pages, total: products.length, products: products.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) };
 }
 
 export function mergeCatalog(catalog: Product[], overrides: Product[], deletedIds: string[]): Product[] {

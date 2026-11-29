@@ -1,0 +1,23 @@
+[
+  {
+    "id": "sand-heavyweight-tee",
+    "name": "Sand Heavyweight Tee",
+    "category": "t-shirts",
+    "price": 699,
+    "mrp": 999,
+    "images": [
+      "/data/images/p-tee-cream.jpg",
+      "/data/images/p-oversized-black.jpg"
+    ],
+    "description": "A thick, structured crew-neck tee that keeps its shape wash after wash.",
+    "fabric": "260 GSM cotton jersey, pre-shrunk, ribbed collar.",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL"
+    ],
+    "stock": 60,
+    "seller": "KIVO"
+  }
+]

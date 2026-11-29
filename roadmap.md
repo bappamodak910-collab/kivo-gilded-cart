@@ -1,5 +1,6 @@
 # KIVO roadmap
 
+- [ ] Split catalog into category index/files, add lazy loading and 40-product pagination, and verify navigation/search
 - [x] Load catalog from public/data/products.json and verify shop, product, and cart views
 - [x] Design system (black, white, gold) + sample products
 - [x] Home, shop, product pages

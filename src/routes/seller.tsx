@@ -4,6 +4,8 @@ import { LogOut, Store, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
+import { supabase } from "@/integrations/supabase/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProductForm } from "@/components/kivo/ProductForm";
 import { formatINR } from "@/lib/products";
@@ -24,42 +26,105 @@ export const Route = createFileRoute("/seller")({
 });
 
 function SellerPage() {
-  const { seller, sellerLogin, ready } = useStore();
+  const { seller, ready } = useStore();
+  if (!ready) return null;
+  return seller ? <Portal /> : <SellerSignup />;
+}
+
+type Step = "details" | "email" | "phone";
+
+function SellerSignup() {
+  const { sellerLogin } = useStore();
+  const [step, setStep] = useState<Step>("details");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  if (!ready) return null;
+  const [code, setCode] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  if (!seller) {
-    return (
-      <div className="mx-auto max-w-md px-4 py-16">
-        <Store className="size-8 text-gold" />
-        <h1 className="mt-4 text-4xl">Sell on KIVO</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Upload your shop's clothes and they appear on the KIVO home page instantly.</p>
-        <form
-          className="mt-6 space-y-3 rounded-sm border border-border bg-card p-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name.trim().length < 2) { toast.error("Add your shop name"); return; }
-            if (!/^[6-9]\d{9}$/.test(phone)) { toast.error("Add a valid 10-digit phone number"); return; }
-            if (!/^[^@\s]+@gmail\.com$/i.test(email.trim())) { toast.error("Use your Gmail address"); return; }
-            sellerLogin({ name: name.trim(), phone, email: email.trim().toLowerCase() });
-            toast.success(`Welcome, ${name.trim()}`);
-          }}
-        >
-          <label className="block"><span className="text-xs font-bold">Shop name</span><Input className="mt-1" value={name} onChange={(e) => setName(e.target.value)} placeholder="Urban Loom, Kolkata" /></label>
-          <label className="block"><span className="text-xs font-bold">Phone</span><Input className="mt-1" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} inputMode="numeric" placeholder="98XXXXXXXX" /></label>
-          <label className="block"><span className="text-xs font-bold">Gmail</span><Input className="mt-1" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="yourshop@gmail.com" /></label>
-          <Button type="submit" variant="gold" size="xl" className="w-full">Enter seller portal</Button>
-        </form>
+  const fail = (m: string) => { setErr(m); setCode(""); setBusy(false); };
+
+  const sendEmail = async () => {
+    const e = email.trim().toLowerCase();
+    if (name.trim().length < 2) return fail("Add your shop name");
+    if (!/^[6-9]\d{9}$/.test(phone)) return fail("Add a valid 10-digit mobile number");
+    if (!/^[a-z0-9._%+-]+@gmail\.com$/.test(e)) return fail("Use your Gmail address");
+    setBusy(true); setErr("");
+    const { error } = await supabase.auth.signInWithOtp({ email: e, options: { shouldCreateUser: true, data: { name: name.trim() } } });
+    if (error) return fail(error.status === 429 ? "Too many codes requested. Please wait a minute." : "We couldn't send the Gmail code. Try again.");
+    setEmail(e); setCode(""); setBusy(false); setStep("email");
+    toast.success(`Code sent to ${e}`);
+  };
+
+  const verifyEmail = async (c: string) => {
+    if (c.length !== 6 || busy) return;
+    setBusy(true);
+    const { error } = await supabase.auth.verifyOtp({ email, token: c, type: "email" });
+    if (error) return fail(/expired/i.test(error.message) ? "This code has expired. Send a new code." : "That Gmail code is wrong. Try again.");
+    await sendPhone();
+  };
+
+  const sendPhone = async () => {
+    setBusy(true); setErr("");
+    const { error } = await supabase.auth.updateUser({ phone: "+91" + phone });
+    setStep("phone"); setCode("");
+    if (error) return fail("We couldn't send the SMS code to your mobile right now. Please try again later.");
+    setBusy(false);
+    toast.success(`SMS code sent to +91 ${phone}`);
+  };
+
+  const verifyPhone = async (c: string) => {
+    if (c.length !== 6 || busy) return;
+    setBusy(true);
+    const { error } = await supabase.auth.verifyOtp({ phone: "+91" + phone, token: c, type: "phone_change" });
+    if (error) return fail(/expired/i.test(error.message) ? "This code has expired. Send a new code." : "That SMS code is wrong. Try again.");
+    sellerLogin({ name: name.trim(), phone, email });
+    toast.success(`Welcome, ${name.trim()}`);
+  };
+
+  const otpBox = (onDone: (c: string) => void, resend: () => void, label: string) => (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <InputOTP maxLength={6} value={code} onChange={(v) => { setCode(v); if (v.length === 6) onDone(v); }} autoFocus>
+        <InputOTPGroup>{[0, 1, 2, 3, 4, 5].map((i) => <InputOTPSlot key={i} index={i} className="size-11 text-base" />)}</InputOTPGroup>
+      </InputOTP>
+      <Button variant="gold" size="xl" className="w-full" disabled={code.length !== 6 || busy} onClick={() => onDone(code)}>{busy ? "Checking…" : "Verify"}</Button>
+      <button type="button" disabled={busy} onClick={resend} className="w-full text-center text-xs font-semibold text-muted-foreground disabled:opacity-60">Send a new code</button>
+    </div>
+  );
+
+  return (
+    <div className="mx-auto max-w-md px-4 py-16">
+      <Store className="size-8 text-gold" />
+      <h1 className="mt-4 text-4xl">Sell on KIVO</h1>
+      <p className="mt-2 text-sm text-muted-foreground">Verify your Gmail and mobile number to open your seller portal.</p>
+      <ol className="mt-4 flex gap-2 text-[0.65rem] font-bold tracking-widest uppercase">
+        {(["details", "email", "phone"] as Step[]).map((s, i) => (
+          <li key={s} className={`flex-1 border-t-2 pt-1 ${s === step ? "border-gold text-foreground" : "border-border text-muted-foreground"}`}>{i + 1}. {s === "details" ? "Shop" : s === "email" ? "Gmail" : "Mobile"}</li>
+        ))}
+      </ol>
+      <div className="mt-4 space-y-3 rounded-sm border border-border bg-card p-5">
+        {step === "details" && (
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void sendEmail(); }}>
+            <label className="block"><span className="text-xs font-bold">Shop name</span><Input className="mt-1" value={name} onChange={(e) => setName(e.target.value)} placeholder="Urban Loom, Kolkata" /></label>
+            <label className="block"><span className="text-xs font-bold">Mobile number</span><Input className="mt-1" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} inputMode="numeric" placeholder="98XXXXXXXX" /></label>
+            <label className="block"><span className="text-xs font-bold">Gmail</span><Input className="mt-1" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="yourshop@gmail.com" /></label>
+            <Button type="submit" variant="gold" size="xl" className="w-full" disabled={busy}>{busy ? "Sending…" : "Send Gmail code"}</Button>
+          </form>
+        )}
+        {step === "email" && otpBox(verifyEmail, () => void sendEmail(), `Enter the 6-digit code sent to ${email}`)}
+        {step === "phone" && otpBox(verifyPhone, () => void sendPhone(), `Enter the 6-digit SMS code sent to +91 ${phone}`)}
+        {err && <p role="alert" className="rounded-sm border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{err}</p>}
+        {step !== "details" && <button type="button" onClick={() => { setStep("details"); setErr(""); setCode(""); }} className="text-xs font-semibold text-muted-foreground">← Change details</button>}
       </div>
-    );
-  }
-  return <Portal />;
+    </div>
+  );
 }
 
 function Portal() {
-  const { seller, sellerLogout, products, orders, upsertProduct } = useStore();
+  const { seller, sellerLogout: exitLocal, products, orders, upsertProduct } = useStore();
+  const sellerLogout = () => { exitLocal(); void supabase.auth.signOut(); };
   if (!seller) return null;
   const mine = products.filter((p) => p.seller === seller.name);
   const sales = orders.flatMap((o) => o.items.filter((i) => i.seller === seller.name).map((i) => ({ ...i, order: o })));

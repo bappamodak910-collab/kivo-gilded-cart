@@ -1,3 +1,4 @@
+import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CreditCard, Lock, Minus, Plus, Tag, Trash2, Wallet, X } from "lucide-react";
@@ -123,6 +124,12 @@ function CartPage() {
   };
 
   async function payWithRazorpay() {
+    const { data: sess } = await supabase.auth.getSession();
+    if (!sess.session) {
+      toast.error("Please log in with your Gmail to pay online");
+      navigate({ to: "/login", search: { redirect: "/cart" } });
+      return;
+    }
     setPaying(true);
     try {
       const ok = await loadRazorpay();

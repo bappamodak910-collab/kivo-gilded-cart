@@ -55,6 +55,7 @@ export type Database = {
           razorpay_payment_id: string | null
           subtotal: number
           total: number
+          user_id: string | null
         }
         Insert: {
           address: Json
@@ -72,6 +73,7 @@ export type Database = {
           razorpay_payment_id?: string | null
           subtotal: number
           total: number
+          user_id?: string | null
         }
         Update: {
           address?: Json
@@ -89,6 +91,7 @@ export type Database = {
           razorpay_payment_id?: string | null
           subtotal?: number
           total?: number
+          user_id?: string | null
         }
         Relationships: []
       }

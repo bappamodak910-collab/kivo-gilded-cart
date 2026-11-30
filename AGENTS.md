@@ -33,7 +33,7 @@ use the editor.
 
 - Load `/data/categories.json` first, then cache validated category files on demand through the shared store; paginate filtered shop results at 40 products and retain explicit local edits/deletions — why: browsing avoids downloading the whole catalog without changing server-verified payment prices.
 - Store data (cart, admin edits, team, login, order tracking copy) still lives in `src/lib/store.tsx` localStorage; Razorpay payments use Lovable Cloud `products`/`coupons`/`orders` tables, which are the price source for online payment — why: money must be computed and verified on the server; move the rest to Cloud next.
-- Razorpay: only `confirmOrderPaid` in `src/lib/razorpay.server.ts` marks an order paid, by reading Razorpay's order; checkout, return and `/api/public/razorpay-webhook` all call it — why: the browser can't be trusted.
+- Razorpay: only `confirmOrderPaid` in `src/lib/razorpay.server.ts` marks an order paid, by reading Razorpay's order; signed-in checkout (owner-checked, may capture) and the unsigned webhook (sync only, never captures) call it — why: the browser and webhook callers can't be trusted.
 - Price, coupon and delivery-date rules live only in `src/lib/pricing.ts` with tests in `src/test/pricing.test.ts` — why: one place to change money rules.
 - Checkout shows only payment methods the admin has enabled; online methods must never mark an order paid without a real provider confirmation — why: no fake payments.
 - Order alert recipients live in store.tsx `alertEmails` (localStorage) until order emails move to Lovable Cloud — why: sending needs an email domain first.

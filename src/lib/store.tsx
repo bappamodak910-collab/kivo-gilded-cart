@@ -174,7 +174,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     void catalogClient.index()
       .then((index) => {
         if (!active) return;
-        const previews = index.flatMap((entry) => entry.preview).map(({ isNew, ...p }) => ({ ...p, ...(isNew === undefined ? {} : { isNew }) }));
+        const previews = index.flatMap((entry) => entry.preview).map(({ isNew, isTrending, ...p }) => ({ ...p, ...(isNew === undefined ? {} : { isNew }), ...(isTrending === undefined ? {} : { isTrending }) }));
         setState((s) => ({ ...s, products: mergeCatalog([
           ...previews,
           ...s.products.filter((p) => s.cart.some((item) => item.productId === p.id) && !previews.some((row) => row.id === p.id)),

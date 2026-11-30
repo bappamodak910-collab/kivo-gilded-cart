@@ -15,6 +15,7 @@ export interface Product {
   stock: number;
   seller: string;
   isNew?: boolean;
+  isTrending?: boolean;
 }
 
 export interface CartItem {

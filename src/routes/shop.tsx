@@ -37,6 +37,7 @@ export const Route = createFileRoute("/shop")({
 
 function Shop() {
   const { category, q, page = 1 } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const { products } = useStore();
   const { loading, error, retry } = useCatalog(category);
   const term = q?.toLowerCase() ?? "";
@@ -76,9 +77,9 @@ function Shop() {
       )}
       {!loading && !error && list.length > 0 && (
         <nav aria-label="Product pagination" className="mt-10 flex items-center justify-center gap-4">
-          <Button variant="outline" size="icon" aria-label="Previous page" disabled={pagination.page === 1} onClick={() => Route.router.navigate({ to: "/shop", search: { ...(category ? { category } : {}), ...(q ? { q } : {}), page: pagination.page - 1 } })}><ChevronLeft /></Button>
+          <Button variant="outline" size="icon" aria-label="Previous page" disabled={pagination.page === 1} onClick={() => void navigate({ search: { ...(category ? { category } : {}), ...(q ? { q } : {}), page: pagination.page - 1 } })}><ChevronLeft /></Button>
           <span className="text-sm text-muted-foreground">Page {pagination.page} of {pagination.pages} · {pagination.total} products</span>
-          <Button variant="outline" size="icon" aria-label="Next page" disabled={pagination.page === pagination.pages} onClick={() => Route.router.navigate({ to: "/shop", search: { ...(category ? { category } : {}), ...(q ? { q } : {}), page: pagination.page + 1 } })}><ChevronRight /></Button>
+          <Button variant="outline" size="icon" aria-label="Next page" disabled={pagination.page === pagination.pages} onClick={() => void navigate({ search: { ...(category ? { category } : {}), ...(q ? { q } : {}), page: pagination.page + 1 } })}><ChevronRight /></Button>
         </nav>
       )}
     </div>

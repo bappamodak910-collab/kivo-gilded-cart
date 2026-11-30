@@ -17,6 +17,7 @@ const productSchema = z.object({
   stock: z.number().int().nonnegative(),
   seller: z.string().min(1),
   isNew: z.boolean().optional(),
+  isTrending: z.boolean().optional(),
 });
 
 export function parseCatalog(value: unknown): Product[] {
@@ -24,7 +25,7 @@ export function parseCatalog(value: unknown): Product[] {
   if (new Set(rows.map((row) => row.id)).size !== rows.length) {
     throw new Error("Catalog contains duplicate product IDs");
   }
-  return rows.map(({ isNew, ...row }) => ({ ...row, ...(isNew === undefined ? {} : { isNew }) }));
+  return rows.map(({ isNew, isTrending, ...row }) => ({ ...row, ...(isNew === undefined ? {} : { isNew }), ...(isTrending === undefined ? {} : { isTrending }) }));
 }
 
 async function readJson(url: string): Promise<unknown> {

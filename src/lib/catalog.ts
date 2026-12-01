@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Category, Product } from "./types";
 
-export const CATALOG_URL = "/data/categories.json";
+
 export const PAGE_SIZE = 40;
 
 const productSchema = z.object({

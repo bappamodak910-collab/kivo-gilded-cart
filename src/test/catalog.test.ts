@@ -1,40 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import index from "../../public/data/categories.json";
+import { describe, expect, it } from "vitest";
 import tees from "../../public/data/tees.json";
 import shirts from "../../public/data/shirts.json";
-import oversized from "../../public/data/oversized.json";
-import { CATALOG_URL, CatalogClient, PAGE_SIZE, catalogPage, legacyProductOverrides, mergeCatalog, parseCatalog } from "@/lib/catalog";
+import { PAGE_SIZE, catalogPage, legacyProductOverrides, mergeCatalog, parseCatalog, rowToProduct } from "@/lib/catalog";
 import type { Product } from "@/lib/types";
 
-afterEach(() => vi.unstubAllGlobals());
-
-const files: Record<string, unknown> = { [CATALOG_URL]: index, "/data/tees.json": tees, "/data/shirts.json": shirts, "/data/oversized.json": oversized };
-function stubFetch() {
-  const fetchMock = vi.fn(async (url: string) => (url in files ? new Response(JSON.stringify(files[url])) : new Response("Not found", { status: 404 })));
-  vi.stubGlobal("fetch", fetchMock);
-  return fetchMock;
-}
-const urls = (m: ReturnType<typeof stubFetch>) => m.mock.calls.map((c) => c[0]);
-
-describe("Category catalog", () => {
-  it("loads the index and only the opened category file", async () => {
-    const fetchMock = stubFetch();
-    const products = await new CatalogClient().load("shirts");
-    expect(urls(fetchMock)).toEqual([CATALOG_URL, "/data/shirts.json"]);
-    expect(products.every((p) => p.category === "shirts")).toBe(true);
-  });
-
-  it("loads every category file for a search and caches them", async () => {
-    const fetchMock = stubFetch();
-    const client = new CatalogClient();
-    await client.load();
-    await client.load();
-    expect(urls(fetchMock).sort()).toEqual([CATALOG_URL, "/data/oversized.json", "/data/shirts.json", "/data/tees.json"].sort());
-  });
-
-  it("reports a missing category file", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === CATALOG_URL ? new Response(JSON.stringify(index)) : new Response("x", { status: 404 }))));
-    await expect(new CatalogClient().load("shirts")).rejects.toThrow("404");
+describe("Catalog", () => {
+  it("maps a live product row", () => {
+    const p = rowToProduct({ id: "a", name: "A", category: "shirts", price: 500, mrp: 400, images: ["/x.jpg"], description: "", fabric: "", sizes: ["M"], stock: 2, seller: "KIVO", is_new: true, is_trending: false });
+    expect(p.mrp).toBe(500);
+    expect(p.isNew).toBe(true);
   });
 
   it("pages results at 40 products and clamps the page", () => {

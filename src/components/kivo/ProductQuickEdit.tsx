@@ -19,9 +19,9 @@ export function ProductQuickEdit({ product }: { product: Product }) {
 
   const save = async () => {
     const price = Number(f.price), mrp = Number(f.mrp || f.price);
-    if (!f.name.trim()) return toast.error("Add a product name");
-    if (!(price > 0)) return toast.error("Add a selling price");
-    if (mrp < price) return toast.error("Original price can't be lower than selling price");
+    if (!f.name.trim()) { toast.error("Add a product name"); return; }
+    if (!(price > 0)) { toast.error("Add a selling price"); return; }
+    if (mrp < price) { toast.error("Original price can't be lower than selling price"); return; }
     setBusy("save");
     try {
       await upsertProduct({ ...product, name: f.name.trim(), description: f.description.trim(), price, mrp, stock: Number(f.stock) || 0 });

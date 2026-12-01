@@ -8,6 +8,8 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { supabase } from "@/integrations/supabase/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProductForm } from "@/components/kivo/ProductForm";
+import { ProductQuickEdit } from "@/components/kivo/ProductQuickEdit";
+import { registerSeller } from "@/lib/product-admin.functions";
 import { formatINR } from "@/lib/products";
 import { STATUS_STEPS, useStore } from "@/lib/store";
 
@@ -62,6 +64,7 @@ function SellerSignup() {
     setBusy(true);
     const { error } = await supabase.auth.verifyOtp({ email, token: c, type: "email" });
     if (error) return fail(/expired/i.test(error.message) ? "This code has expired. Send a new code." : "That Gmail code is wrong. Try again.");
+    try { await registerSeller(); } catch { return fail("We couldn't open your seller account. Try again."); }
     await sendPhone();
   };
 
@@ -158,8 +161,8 @@ function Portal() {
             <ProductForm
               seller={seller.name}
               submitLabel="Upload to KIVO"
-              onSave={(p) => {
-                upsertProduct(p);
+              onSave={async (p) => {
+                await upsertProduct(p);
                 toast.success("Live on the KIVO home page", { action: { label: "View", onClick: () => window.location.assign(`/product/${p.id}`) } });
               }}
             />

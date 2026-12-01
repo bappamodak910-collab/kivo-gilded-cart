@@ -15,6 +15,13 @@
       "when": 1795999422385,
       "tag": "0001_lock_payment_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796094609231,
+      "tag": "0002_live_products_and_roles",
+      "breakpoints": true
     }
   ]
 }

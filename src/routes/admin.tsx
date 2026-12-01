@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Bell, CreditCard, LogOut, Package, Plus, ShieldCheck, Shirt, Tag, Trash2, Users, Wallet } from "lucide-react";
+import { Bell, CreditCard, Loader2, LogOut, Package, Plus, ShieldCheck, Shirt, Tag, Trash2, Users, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,9 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ProductForm } from "@/components/kivo/ProductForm";
+import { ProductQuickEdit } from "@/components/kivo/ProductQuickEdit";
+import { claimOwner } from "@/lib/product-admin.functions";
+import { supabase } from "@/integrations/supabase/client";
 import { formatINR } from "@/lib/products";
 import { OWNER_EMAIL, STATUS_STEPS, useStore } from "@/lib/store";
 import type { OrderStatus, PaymentMethod } from "@/lib/types";
@@ -170,32 +173,32 @@ function OrdersTab() {
 }
 
 function ProductsTab() {
-  const { products, upsertProduct, removeProduct } = useStore();
+  const { products, upsertProduct } = useStore();
   const [adding, setAdding] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  const claim = async () => {
+    setClaiming(true);
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) { toast.error("First log in with your Gmail on the Login page."); return; }
+      const res = await claimOwner();
+      if (res.isAdmin) toast.success("Your Gmail can now edit live products");
+      else toast.error("Another Gmail already owns this store");
+    } catch { toast.error("Couldn't check owner access. Try again."); } finally { setClaiming(false); }
+  };
   return (
     <div className="space-y-4">
-      <Button variant={adding ? "outline" : "gold"} onClick={() => setAdding(!adding)}><Plus /> {adding ? "Close" : "Add product"}</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button variant={adding ? "outline" : "gold"} onClick={() => setAdding(!adding)}><Plus /> {adding ? "Close" : "Add product"}</Button>
+        <Button variant="outline" disabled={claiming} onClick={() => void claim()}>{claiming && <Loader2 className="animate-spin" />} Owner access</Button>
+      </div>
       {adding && (
         <div className="rounded-sm border border-border bg-card p-4">
-          <ProductForm seller="KIVO" onSave={(p) => { upsertProduct(p); setAdding(false); toast.success("Product is live on the home page"); }} />
+          <ProductForm seller="KIVO" onSave={async (p) => { await upsertProduct(p); setAdding(false); toast.success("Product is live on the store"); }} />
         </div>
       )}
       <ul className="divide-y divide-border rounded-sm border border-border bg-card">
-        {products.map((p) => (
-          <li key={p.id} className="flex flex-wrap items-center gap-3 p-3">
-            <img src={p.images[0]} alt="" className="size-14 rounded-sm object-cover" />
-            <div className="min-w-0 flex-1 basis-40">
-              <p className="truncate text-sm font-semibold">{p.name}</p>
-              <p className="text-xs text-muted-foreground">{p.seller}</p>
-            </div>
-            <NumField label="Price" value={p.price} onSave={(v) => upsertProduct({ ...p, price: v, mrp: Math.max(p.mrp, v) })} />
-            <NumField label="MRP" value={p.mrp} onSave={(v) => upsertProduct({ ...p, mrp: Math.max(v, p.price) })} />
-            <NumField label="Stock" value={p.stock} onSave={(v) => upsertProduct({ ...p, stock: v })} />
-            <button onClick={() => { removeProduct(p.id); toast("Product removed"); }} className="text-muted-foreground hover:text-destructive" aria-label={`Remove ${p.name}`}>
-              <Trash2 className="size-4" />
-            </button>
-          </li>
-        ))}
+        {products.map((p) => <li key={p.id}><ProductQuickEdit product={p} /></li>)}
       </ul>
     </div>
   );

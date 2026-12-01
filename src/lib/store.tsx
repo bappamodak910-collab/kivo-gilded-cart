@@ -3,7 +3,8 @@ import { DEFAULT_PRODUCTS, DEFAULT_PRODUCT_IMAGES } from "./products";
 import { DEFAULT_COUPONS } from "./pricing";
 import type { Address, CartItem, Coupon, Order, OrderStatus, PaymentMethod, Product, Seller, Size } from "./types";
 import { detectLocation } from "./location";
-import { CatalogClient, legacyProductOverrides, mergeCatalog } from "./catalog";
+import { legacyProductOverrides, loadLiveProducts } from "./catalog";
+import { deleteProduct, saveProduct } from "./product-admin.functions";
 import type { Category } from "./types";
 
 const STORAGE_KEY = "kivo-preview-v1";
@@ -135,8 +136,8 @@ interface StoreApi extends State {
   login: (phone: string, name: string, email?: string) => void;
   logout: () => void;
   saveAddress: (a: Address) => void;
-  upsertProduct: (p: Product) => void;
-  removeProduct: (id: string) => void;
+  upsertProduct: (p: Product) => Promise<void>;
+  removeProduct: (id: string) => Promise<void>;
   upsertCoupon: (c: Coupon) => void;
   upsertPaymentMethod: (m: PaymentMethod) => void;
   removePaymentMethod: (id: string) => void;
@@ -157,35 +158,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [locating, setLocating] = useState(false);
   const skipSave = useRef(false);
-  const [catalogClient] = useState(() => new CatalogClient());
-  const ensureCatalog = useCallback(async (category?: Category, productId?: string) => {
-    const rows = await catalogClient.load(category, productId);
+  const ensureCatalog = useCallback(async (category?: Category, _productId?: string) => {
+    const rows = await loadLiveProducts(category === "new" ? undefined : category);
     setState((s) => {
-      const loadedCategories = new Set(rows.map((p) => p.category));
-      const base = [...s.products.filter((p) => !loadedCategories.has(p.category)), ...rows];
-      return { ...s, products: mergeCatalog(base, s.productOverrides, s.deletedProductIds) };
+      const keep = category && category !== "new" ? s.products.filter((p) => p.category !== category) : [];
+      return { ...s, products: [...rows, ...keep] };
     });
-  }, [catalogClient]);
+  }, []);
 
   useEffect(() => {
     let active = true;
     const saved = loadState();
     if (saved) setState(saved);
-    void catalogClient.index()
-      .then((index) => {
-        if (!active) return;
-        const previews = index.flatMap((entry) => entry.preview).map(({ isNew, isTrending, ...p }) => ({ ...p, ...(isNew === undefined ? {} : { isNew }), ...(isTrending === undefined ? {} : { isTrending }) }));
-        setState((s) => ({ ...s, products: mergeCatalog([
-          ...previews,
-          ...s.products.filter((p) => s.cart.some((item) => item.productId === p.id) && !previews.some((row) => row.id === p.id)),
-        ], s.productOverrides, s.deletedProductIds) }));
-      })
-      .catch((error: unknown) => {
-        if (active) console.error("Static catalog unavailable; using saved catalog", error);
-      })
-      .finally(() => {
-        if (active) setReady(true);
-      });
+    void loadLiveProducts()
+      .then((rows) => { if (active) setState((s) => ({ ...s, products: rows })); })
+      .catch((error: unknown) => { if (active) console.error("Live catalog unavailable; using saved catalog", error); })
+      .finally(() => { if (active) setReady(true); });
     const onStorage = (e: StorageEvent) => {
       if (e.key !== STORAGE_KEY) return;
       const next = loadState();
@@ -199,7 +187,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       active = false;
       window.removeEventListener("storage", onStorage);
     };
-  }, [catalogClient]);
+  }, []);
 
   useEffect(() => {
     if (!ready) return;
@@ -317,21 +305,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         })),
       logout: () => setState((s) => ({ ...s, user: null })),
       saveAddress: (a) => setState((s) => ({ ...s, savedAddress: a })),
-      upsertProduct: (p) =>
-        setState((s) => ({
-          ...s,
-          productOverrides: [...s.productOverrides.filter((x) => x.id !== p.id), p],
-          deletedProductIds: s.deletedProductIds.filter((id) => id !== p.id),
-          products: s.products.some((x) => x.id === p.id)
-            ? s.products.map((x) => (x.id === p.id ? p : x))
-            : [p, ...s.products],
-        })),
-      removeProduct: (id) => setState((s) => ({
-        ...s,
-        products: s.products.filter((p) => p.id !== id),
-        productOverrides: s.productOverrides.filter((p) => p.id !== id),
-        deletedProductIds: [...new Set([...s.deletedProductIds, id])],
-      })),
+      upsertProduct: async (p) => {
+        await saveProduct({ data: { ...p, category: p.category === "new" ? "t-shirts" : p.category } });
+        await ensureCatalog();
+      },
+      removeProduct: async (id) => {
+        await deleteProduct({ data: { id } });
+        setState((s) => ({ ...s, products: s.products.filter((p) => p.id !== id) }));
+      },
       upsertCoupon: (c) =>
         setState((s) => ({
           ...s,

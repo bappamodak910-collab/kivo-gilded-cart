@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ImagePlus, X } from "lucide-react";
+import { ImagePlus, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +32,7 @@ function readImage(file: File): Promise<string> {
   });
 }
 
-export function ProductForm({ seller, onSave, submitLabel = "Publish product" }: { seller: string; onSave: (p: Product) => void; submitLabel?: string }) {
+export function ProductForm({ seller, onSave, submitLabel = "Publish product" }: { seller: string; onSave: (p: Product) => Promise<void> | void; submitLabel?: string }) {
   const [name, setName] = useState("");
   const [category, setCategory] = useState<Category>("t-shirts");
   const [price, setPrice] = useState("");
@@ -41,6 +41,7 @@ export function ProductForm({ seller, onSave, submitLabel = "Publish product" }:
   const [sizes, setSizes] = useState<Size[]>(["S", "M", "L", "XL"]);
   const [description, setDescription] = useState("");
   const [images, setImages] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
 
   const reset = () => {
     setName(""); setPrice(""); setMrp(""); setStock("10"); setDescription(""); setImages([]);
@@ -49,7 +50,7 @@ export function ProductForm({ seller, onSave, submitLabel = "Publish product" }:
   return (
     <form
       className="space-y-4"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         const p = Number(price), m = Number(mrp || price), s = Number(stock);
         if (!name.trim()) { toast.error("Add a product name"); return; }
@@ -57,7 +58,9 @@ export function ProductForm({ seller, onSave, submitLabel = "Publish product" }:
         if (!(p > 0)) { toast.error("Add a selling price"); return; }
         if (m < p) { toast.error("Original price can't be lower than selling price"); return; }
         if (!sizes.length) { toast.error("Pick at least one size"); return; }
-        onSave({
+        setSaving(true);
+        try {
+        await onSave({
           id: name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + Date.now().toString(36),
           name: name.trim(),
           category,
@@ -72,6 +75,9 @@ export function ProductForm({ seller, onSave, submitLabel = "Publish product" }:
           isNew: true,
         });
         reset();
+        } catch (err) {
+          toast.error(err instanceof Error && err.message.length < 160 ? err.message : "Couldn't save the product. Try again.");
+        } finally { setSaving(false); }
       }}
     >
       <div>
@@ -139,7 +145,7 @@ export function ProductForm({ seller, onSave, submitLabel = "Publish product" }:
         <span className="text-xs font-bold">Description</span>
         <Textarea className="mt-1" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Fabric, fit, anything buyers should know" />
       </label>
-      <Button type="submit" variant="gold" size="xl" className="w-full">{submitLabel}</Button>
+      <Button type="submit" variant="gold" size="xl" className="w-full" disabled={saving}>{saving && <Loader2 className="animate-spin" />} {submitLabel}</Button>
     </form>
   );
 }

@@ -10,7 +10,7 @@ const productSchema = z.object({
   category: z.enum(["t-shirts", "shirts", "oversized", "new"]),
   price: z.number().finite().nonnegative(),
   mrp: z.number().finite().nonnegative(),
-  images: z.array(z.string().refine((url) => url.startsWith("/") && !url.startsWith("//"), "Use a local image path")).min(1),
+  images: z.array(z.string().refine((url) => (url.startsWith("/") && !url.startsWith("//")) || url.startsWith("data:image/"), "Use a local image path")).min(1),
   description: z.string(),
   fabric: z.string(),
   sizes: z.array(z.enum(["S", "M", "L", "XL"])).min(1),
@@ -28,59 +28,31 @@ export function parseCatalog(value: unknown): Product[] {
   return rows.map(({ isNew, isTrending, ...row }) => ({ ...row, ...(isNew === undefined ? {} : { isNew }), ...(isTrending === undefined ? {} : { isTrending }) }));
 }
 
-async function readJson(url: string): Promise<unknown> {
-  const response = await fetch(url, { cache: "no-cache" });
-  if (!response.ok) throw new Error(`Catalog request failed (${response.status})`);
-  return response.json();
+export const LIVE_LIMIT = 1000;
+
+type ProductRow = {
+  id: string; name: string; category: string; price: number; mrp: number; images: unknown; description: string;
+  fabric: string; sizes: unknown; stock: number; seller: string; is_new: boolean; is_trending: boolean;
+};
+
+export function rowToProduct(r: ProductRow): Product {
+  return parseCatalog([{
+    id: r.id, name: r.name, category: r.category, price: r.price, mrp: Math.max(r.mrp, r.price), images: r.images,
+    description: r.description, fabric: r.fabric, sizes: r.sizes, stock: r.stock, seller: r.seller,
+    ...(r.is_new ? { isNew: true } : {}), ...(r.is_trending ? { isTrending: true } : {}),
+  }])[0]!;
 }
 
-const indexSchema = z.array(z.object({
-  id: z.enum(["t-shirts", "shirts", "oversized"]),
-  label: z.string().min(1),
-  file: z.string().regex(/^\/data\/[a-z0-9-]+\.json$/),
-  count: z.number().int().nonnegative(),
-  preview: z.array(productSchema).max(2),
-}));
-export type CatalogIndex = z.infer<typeof indexSchema>;
-
-export class CatalogClient {
-  private indexRequest: Promise<CatalogIndex> | undefined;
-  private files = new Map<string, Promise<Product[]>>();
-
-  index(): Promise<CatalogIndex> {
-    this.indexRequest ??= readJson(CATALOG_URL).then((data) => {
-      const index = indexSchema.parse(data);
-      if (new Set(index.map((entry) => entry.id)).size !== index.length) throw new Error("Duplicate categories");
-      for (const entry of index) {
-        if (entry.preview.some((p) => p.category !== entry.id)) throw new Error("Invalid category preview");
-      }
-      return index;
-    }).catch((error: unknown) => { this.indexRequest = undefined; throw error; });
-    return this.indexRequest;
-  }
-
-  async load(category?: Category, productId?: string): Promise<Product[]> {
-    const index = await this.index();
-    const hinted = productId ? index.find((entry) => entry.preview.some((p) => p.id === productId))?.id : undefined;
-    const selected = index.filter((entry) => !category || category === "new" || entry.id === category);
-    const ordered = hinted ? [...selected.filter((e) => e.id === hinted), ...selected.filter((e) => e.id !== hinted)] : selected;
-    const results: Product[] = [];
-    for (const entry of ordered) {
-      let request = this.files.get(entry.file);
-      if (!request) {
-        request = readJson(entry.file).then((data) => {
-          const rows = parseCatalog(data);
-          if (rows.some((p) => p.category !== entry.id)) throw new Error("Product category does not match its file");
-          return rows;
-        }).catch((error: unknown) => { this.files.delete(entry.file); throw error; });
-        this.files.set(entry.file, request);
-      }
-      const rows = await request;
-      results.push(...rows);
-      if (productId && rows.some((p) => p.id === productId)) break;
-    }
-    return results;
-  }
+/** Always reads live, active products from Lovable Cloud (no HTTP or in-memory caching). */
+export async function loadLiveProducts(category?: Category): Promise<Product[]> {
+  const { supabase } = await import("@/integrations/supabase/client");
+  let q = supabase.from("products").select("id,name,category,price,mrp,images,description,fabric,sizes,stock,seller,is_new,is_trending")
+    .eq("active", true).order("created_at", { ascending: false }).range(0, LIVE_LIMIT - 1);
+  if (category === "new") q = q.eq("is_new", true);
+  else if (category) q = q.eq("category", category);
+  const { data, error } = await q;
+  if (error) throw new Error(`Catalog request failed: ${error.message}`);
+  return data.flatMap((r) => { try { return [rowToProduct(r)]; } catch { return []; } });
 }
 
 export function catalogPage(products: Product[], requestedPage: number) {

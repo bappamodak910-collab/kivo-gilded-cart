@@ -37,3 +37,5 @@ use the editor.
 - Price, coupon and delivery-date rules live only in `src/lib/pricing.ts` with tests in `src/test/pricing.test.ts` — why: one place to change money rules.
 - Checkout shows only payment methods the admin has enabled; online methods must never mark an order paid without a real provider confirmation — why: no fake payments.
 - Order alert recipients live in store.tsx `alertEmails` (localStorage) until order emails move to Lovable Cloud — why: sending needs an email domain first.
+- OAuth sign-in returns to `/`; the page that starts it saves its path with `setPostLoginRedirect` (`src/lib/post-login.ts`) and the root `usePostLoginRedirect` hook sends the user there once a session exists — why: OAuth redirect_uri must be a public URL, not the protected page.
+- The seller portal trusts the server `user_roles` seller role (`getSellerStatus`), not the browser-saved seller — why: local storage can be faked.

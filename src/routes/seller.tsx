@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { LogOut, Store, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -9,7 +9,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProductForm } from "@/components/kivo/ProductForm";
 import { ProductQuickEdit } from "@/components/kivo/ProductQuickEdit";
-import { registerSeller } from "@/lib/product-admin.functions";
+import { useServerFn } from "@tanstack/react-start";
+import { getSellerStatus, registerSeller } from "@/lib/product-admin.functions";
+import { lovable } from "@/integrations/lovable/index";
+import { setPostLoginRedirect, takePostLoginRedirect } from "@/lib/post-login";
 import { formatINR } from "@/lib/products";
 import { STATUS_STEPS, useStore } from "@/lib/store";
 
@@ -28,19 +31,50 @@ export const Route = createFileRoute("/seller")({
 });
 
 function SellerPage() {
-  const { seller, ready } = useStore();
+  const { seller, ready, sellerLogin, sellerLogout } = useStore();
+  const status = useServerFn(getSellerStatus);
+  // "checking" until we know who is signed in; then the verified Gmail (if any) of a non-seller.
+  const [auth, setAuth] = useState<"checking" | "guest" | { email: string }>("checking");
+
+  const refresh = useCallback(async () => {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) { setAuth("guest"); return; }
+    try {
+      const s = await status();
+      if (s.isSeller) {
+        sellerLogin({ name: s.shopName || seller?.name || s.email.split("@")[0]!, phone: s.shopPhone || seller?.phone || "", email: s.email });
+      } else {
+        if (seller) sellerLogout();
+        setAuth({ email: s.email });
+      }
+    } catch { setAuth("guest"); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void refresh();
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") void refresh();
+    });
+    return () => data.subscription.unsubscribe();
+  }, [ready, refresh]);
+
   if (!ready) return null;
-  return seller ? <Portal /> : <SellerSignup />;
+  if (seller) return <Portal />;
+  if (auth === "checking") return <p className="py-24 text-center text-sm text-muted-foreground">Checking your seller account…</p>;
+  return <SellerSignup verifiedEmail={auth === "guest" ? undefined : auth.email} onRegistered={refresh} />;
 }
 
 type Step = "details" | "email" | "phone";
 
-function SellerSignup() {
+function SellerSignup({ verifiedEmail, onRegistered }: { verifiedEmail?: string | undefined; onRegistered: () => Promise<void> }) {
   const { sellerLogin } = useStore();
+  const register = useServerFn(registerSeller);
   const [step, setStep] = useState<Step>("details");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(verifiedEmail ?? "");
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,6 +85,11 @@ function SellerSignup() {
     const e = email.trim().toLowerCase();
     if (name.trim().length < 2) return fail("Add your shop name");
     if (!/^[6-9]\d{9}$/.test(phone)) return fail("Add a valid 10-digit mobile number");
+    if (verifiedEmail) {
+      setBusy(true); setErr("");
+      try { await register({ data: { shopName: name.trim(), phone } }); } catch { return fail("We couldn't open your seller account. Try again."); }
+      return sendPhone();
+    }
     if (!/^[a-z0-9._%+-]+@gmail\.com$/.test(e)) return fail("Use your Gmail address");
     setBusy(true); setErr("");
     const { error } = await supabase.auth.signInWithOtp({ email: e, options: { shouldCreateUser: true, data: { name: name.trim() } } });
@@ -64,7 +103,7 @@ function SellerSignup() {
     setBusy(true);
     const { error } = await supabase.auth.verifyOtp({ email, token: c, type: "email" });
     if (error) return fail(/expired/i.test(error.message) ? "This code has expired. Send a new code." : "That Gmail code is wrong. Try again.");
-    try { await registerSeller(); } catch { return fail("We couldn't open your seller account. Try again."); }
+    try { await register({ data: { shopName: name.trim(), phone } }); } catch { return fail("We couldn't open your seller account. Try again."); }
     await sendPhone();
   };
 
@@ -84,6 +123,16 @@ function SellerSignup() {
     if (error) return fail(/expired/i.test(error.message) ? "This code has expired. Send a new code." : "That SMS code is wrong. Try again.");
     sellerLogin({ name: name.trim(), phone, email });
     toast.success(`Welcome, ${name.trim()}`);
+  };
+
+  const google = async () => {
+    setErr("");
+    setPostLoginRedirect("/seller");
+    const result = await lovable.auth.signInWithOAuth("google", { redirect_uri: window.location.origin });
+    if (result.error) { takePostLoginRedirect(); return fail("Google sign-in didn't finish. Try again."); }
+    if (result.redirected) return;
+    takePostLoginRedirect();
+    await onRegistered();
   };
 
   const otpBox = (onDone: (c: string) => void, resend: () => void, label: string) => (
@@ -112,9 +161,22 @@ function SellerSignup() {
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void sendEmail(); }}>
             <label className="block"><span className="text-xs font-bold">Shop name</span><Input className="mt-1" value={name} onChange={(e) => setName(e.target.value)} placeholder="Urban Loom, Kolkata" /></label>
             <label className="block"><span className="text-xs font-bold">Mobile number</span><Input className="mt-1" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} inputMode="numeric" placeholder="98XXXXXXXX" /></label>
-            <label className="block"><span className="text-xs font-bold">Gmail</span><Input className="mt-1" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="yourshop@gmail.com" /></label>
-            <Button type="submit" variant="gold" size="xl" className="w-full" disabled={busy}>{busy ? "Sending…" : "Send Gmail code"}</Button>
+            {verifiedEmail ? (
+              <p className="text-xs text-muted-foreground">Signed in as <span className="font-semibold text-foreground">{verifiedEmail}</span></p>
+            ) : (
+              <label className="block"><span className="text-xs font-bold">Gmail</span><Input className="mt-1" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="yourshop@gmail.com" /></label>
+            )}
+            <Button type="submit" variant="gold" size="xl" className="w-full" disabled={busy}>{busy ? "Sending…" : verifiedEmail ? "Continue" : "Send Gmail code"}</Button>
           </form>
+        )}
+        {step === "details" && !verifiedEmail && (
+          <>
+            <p className="text-center text-xs text-muted-foreground">or</p>
+            <Button type="button" variant="outline" size="xl" disabled={busy} onClick={() => void google()} className="w-full gap-[10px] rounded-sm border-[#747775] bg-white px-3 font-medium text-[#1F1F1F] hover:bg-white/90">
+              <svg aria-hidden="true" width="18" height="18" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>
+              Continue with Google
+            </Button>
+          </>
         )}
         {step === "email" && otpBox(verifyEmail, () => void sendEmail(), `Enter the 6-digit code sent to ${email}`)}
         {step === "phone" && otpBox(verifyPhone, () => void sendPhone(), `Enter the 6-digit SMS code sent to +91 ${phone}`)}

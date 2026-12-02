@@ -16,6 +16,7 @@ import { SiteHeader } from "../components/kivo/SiteHeader";
 import { SiteFooter } from "../components/kivo/SiteFooter";
 import { Toaster } from "../components/ui/sonner";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { usePostLoginRedirect } from "../hooks/use-post-login-redirect";
 
 function NotFoundComponent() {
   return (
@@ -126,6 +127,7 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  usePostLoginRedirect();
 
   return (
     <QueryClientProvider client={queryClient}>

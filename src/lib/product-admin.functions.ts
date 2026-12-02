@@ -68,8 +68,13 @@ export const deleteProduct = createServerFn({ method: "POST" })
 /** Gives a verified Gmail user the seller role. */
 export const registerSeller = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((d: unknown) => z.object({ shopName: z.string().trim().min(2).max(100), phone: z.string().regex(/^[6-9]\d{9}$/) }).optional().parse(d))
+  .handler(async ({ context, data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    if (data) {
+      const { error: metaError } = await supabaseAdmin.auth.admin.updateUserById(context.userId, { user_metadata: { shop_name: data.shopName, shop_phone: data.phone } });
+      if (metaError) throw metaError;
+    }
     const { error } = await supabaseAdmin.from("user_roles").upsert({ user_id: context.userId, role: "seller" }, { onConflict: "user_id,role" });
     if (error) throw error;
     return { ok: true };
@@ -89,4 +94,21 @@ export const claimOwner = createServerFn({ method: "POST" })
     const { error: insertError } = await supabaseAdmin.from("user_roles").insert({ user_id: context.userId, role: "admin" });
     if (insertError) throw insertError;
     return { isAdmin: true };
+  });
+
+/** Tells the seller portal whether the signed-in user already has the seller role. */
+export const getSellerStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const roles = await rolesOf(context.userId);
+    const { data } = await supabaseAdmin.auth.admin.getUserById(context.userId);
+    const meta = (data.user?.user_metadata ?? {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === "string" ? v : "");
+    return {
+      isSeller: roles.has("seller"),
+      email: data.user?.email ?? "",
+      shopName: str(meta["shop_name"]),
+      shopPhone: str(meta["shop_phone"]),
+    };
   });

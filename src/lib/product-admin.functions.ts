@@ -29,7 +29,7 @@ async function rolesOf(userId: string) {
 /** Admin edits any product; a seller edits only products they own. */
 export const saveProduct = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => productInput.parse(d))
+  .validator((d: unknown) => productInput.parse(d))
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const roles = await rolesOf(context.userId);
@@ -51,7 +51,7 @@ export const saveProduct = createServerFn({ method: "POST" })
 
 export const deleteProduct = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().max(100) }).parse(d))
+  .validator((d: unknown) => z.object({ id: z.string().max(100) }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const roles = await rolesOf(context.userId);
@@ -68,7 +68,7 @@ export const deleteProduct = createServerFn({ method: "POST" })
 /** Gives a verified Gmail user the seller role. */
 export const registerSeller = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ shopName: z.string().trim().min(2).max(100), phone: z.string().regex(/^[6-9]\d{9}$/) }).optional().parse(d))
+  .validator((d: unknown) => z.object({ shopName: z.string().trim().min(2).max(100), phone: z.string().regex(/^[6-9]\d{9}$/) }).optional().parse(d))
   .handler(async ({ context, data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     if (data) {

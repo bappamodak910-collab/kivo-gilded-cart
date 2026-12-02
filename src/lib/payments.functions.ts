@@ -26,7 +26,7 @@ const startSchema = z.object({
 /** Saves a pending order with server-computed prices and opens a Razorpay order for it. */
 export const startRazorpayPayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => startSchema.parse(d))
+  .validator((d: unknown) => startSchema.parse(d))
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { razorpay, razorpayEnv } = await import("./razorpay.server");
@@ -79,7 +79,7 @@ export const startRazorpayPayment = createServerFn({ method: "POST" })
 
 export const confirmRazorpayPayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ orderId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) => z.object({ orderId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { confirmOrderPaid } = await import("./razorpay.server");
     const order = await confirmOrderPaid(data.orderId, { userId: context.userId, allowCapture: true });

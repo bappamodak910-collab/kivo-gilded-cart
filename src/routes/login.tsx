@@ -1,20 +1,17 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { useStore } from "@/lib/store";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/login")({
   head: () => ({
     meta: [
-      { title: "Log in with Gmail OTP — KIVO" },
-      { name: "description", content: "Log in to KIVO with your Gmail address and a one-time code. No password needed." },
-      { property: "og:title", content: "Log in with Gmail OTP — KIVO" },
-      { property: "og:description", content: "Log in to KIVO with your Gmail and a one-time code." },
+      { title: "Log in with Google — KIVO" },
+      { name: "description", content: "Log in to KIVO instantly using your Google account." },
+      { property: "og:title", content: "Log in with Google — KIVO" },
+      { property: "og:description", content: "Log in to KIVO instantly with Google." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -31,6 +28,8 @@ function Login() {
   const navigate = useNavigate();
   const router = useRouter();
   const { redirect } = Route.useSearch();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
 
   const goBack = () => {
     if (redirect) {
@@ -40,111 +39,71 @@ function Login() {
     }
   };
 
-  const [err, setErr] = useState("");
-  const [expired, setExpired] = useState(false);
-  const [step, setStep] = useState<"email" | "otp">("email");
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
-  const [otp, setOtp] = useState("");
-  const [timer, setTimer] = useState(0);
-  const [busy, setBusy] = useState(false);
-
+  // जब Google से लॉगिन होकर यूज़र वापस आए, तो डेटा स्टोर में सेव करें
   useEffect(() => {
-    if (user) goBack();
+    const syncGoogleUser = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user && !user) {
+        const gUser = session.user;
+        const email = gUser.email || "";
+        const displayName =
+          (gUser.user_metadata?.["full_name"] as string | undefined) ||
+          (gUser.user_metadata?.["name"] as string | undefined) ||
+          email.split("@")[0] ||
+          "KIVO Member";
+        const phone = gUser.phone || "";
+
+        login(phone, displayName, email);
+        toast.success(`Welcome, ${displayName}!`);
+        goBack();
+      } else if (user) {
+        goBack();
+      }
+    };
+
+    void syncGoogleUser();
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        const gUser = session.user;
+        const email = gUser.email || "";
+        const displayName =
+          (gUser.user_metadata?.["full_name"] as string | undefined) ||
+          (gUser.user_metadata?.["name"] as string | undefined) ||
+          email.split("@")[0] ||
+          "KIVO Member";
+        const phone = gUser.phone || "";
+
+        login(phone, displayName, email);
+        goBack();
+      }
+    });
+
+    return () => {
+      authListener.subscription.unsubscribe();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  useEffect(() => {
-    if (timer <= 0) return;
-    const t = setTimeout(() => setTimer((prev) => prev - 1), 1000);
-    return () => clearTimeout(t);
-  }, [timer]);
-
-  const sendOtp = async () => {
-    const e = email.trim().toLowerCase();
-    if (!/^[a-z0-9._%+-]+@gmail\.com$/.test(e)) {
-      toast.error("Enter a valid Gmail address");
-      return;
-    }
-
+  const handleGoogleLogin = async () => {
     setBusy(true);
     setErr("");
-    setExpired(false);
 
-    const { error } = await supabase.auth.signInWithOtp({
-      email: e,
+    const redirectTo = `${window.location.origin}/login${redirect ? `?redirect=${encodeURIComponent(redirect)}` : ""}`;
+
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
       options: {
-        shouldCreateUser: true,
-        data: {
-          name: name.trim(),
-          full_name: name.trim(),
-        },
+        redirectTo,
       },
     });
 
-    setBusy(false);
-
     if (error) {
-      const m =
-        error.status === 429
-          ? "Too many codes requested. Please wait a minute and try again."
-          : error.message || "We couldn't send the code. Check your Gmail address and try again.";
+      setBusy(false);
+      const m = error.message || "Google sign-in could not start. Please try again.";
       setErr(m);
       toast.error(m);
-      return;
     }
-
-    setOtp("");
-    setEmail(e);
-    setStep("otp");
-    setTimer(60);
-    toast.success(`Code sent to ${e}`, { description: "Check your inbox (and spam)." });
-  };
-
-  const verify = async (code: string) => {
-    const cleanCode = code.trim();
-    if (cleanCode.length !== 6 || busy) return;
-
-    setBusy(true);
-    setErr("");
-    setExpired(false);
-
-    // Supabase Email OTP के लिए सीधे type: "email" का उपयोग करें
-    const { data, error } = await supabase.auth.verifyOtp({
-      email,
-      token: cleanCode,
-      type: "email",
-    });
-
-    setBusy(false);
-
-    if (error || !data.user) {
-      const isExpired =
-        /expired/i.test(error?.message ?? "") || error?.code === "otp_expired";
-      const m = isExpired
-        ? "This code has expired. Send a new code to continue."
-        : "That code is wrong. Check the 6 digits in your email and try again.";
-      setExpired(isExpired);
-      setErr(m);
-      setOtp("");
-      return;
-    }
-
-    const displayName =
-      name.trim() ||
-      (data.user.user_metadata?.["full_name"] as string | undefined) ||
-      (data.user.user_metadata?.["name"] as string | undefined) ||
-      email.split("@")[0] ||
-      "KIVO Member";
-
-    const phone =
-      data.user.phone ||
-      (data.user.user_metadata?.["phone"] as string | undefined) ||
-      "";
-
-    login(phone, displayName, email);
-    toast.success("You're logged in");
-    // login() के बाद useEffect अपने आप goBack() ट्रिगर कर देगा
   };
 
   return (
@@ -155,127 +114,51 @@ function Login() {
           Track every parcel. Save your address. Check out in seconds.
         </h2>
       </div>
-      <div className="rounded-sm border border-border bg-card p-6 md:rounded-l-none md:p-10">
-        {step === "email" ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void sendOtp();
-            }}
-            className="space-y-5"
-          >
-            <div>
-              <Mail className="size-8 text-gold" />
-              <h1 className="mt-4 text-3xl">Log in or sign up</h1>
-              <p className="mt-1 text-sm text-muted-foreground">
-                We'll email a one-time code to your Gmail. No password.
-              </p>
-            </div>
-            <label className="block">
-              <span className="text-xs font-bold">Gmail address</span>
-              <Input
-                className="mt-1.5 h-11"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@gmail.com"
-                autoComplete="email"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs font-bold">Your name (optional)</span>
-              <Input
-                className="mt-1.5 h-11"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Riya Sen"
-                autoComplete="name"
-              />
-            </label>
-            {err && (
-              <p role="alert" className="text-sm text-destructive">
-                {err}
-              </p>
-            )}
-            <Button
-              type="submit"
-              variant="gold"
-              size="xl"
-              className="w-full"
-              disabled={busy}
-            >
-              {busy ? "Sending…" : "Get OTP"}
-            </Button>
-          </form>
-        ) : (
-          <div className="space-y-5">
-            <button
-              type="button"
-              onClick={() => {
-                setStep("email");
-                setOtp("");
-                setErr("");
-              }}
-              className="flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
-            >
-              <ArrowLeft className="size-3.5" /> Change Gmail
-            </button>
-            <div>
-              <h1 className="text-3xl">Enter the code</h1>
-              <p className="mt-1 text-sm text-muted-foreground">Sent to {email}</p>
-            </div>
-            <InputOTP
-              maxLength={6}
-              value={otp}
-              onChange={(v) => {
-                setOtp(v);
-                if (v.length === 6) void verify(v);
-              }}
-              autoFocus
-            >
-              <InputOTPGroup>
-                {[0, 1, 2, 3, 4, 5].map((i) => (
-                  <InputOTPSlot key={i} index={i} className="size-11 text-base" />
-                ))}
-              </InputOTPGroup>
-            </InputOTP>
-            {err && (
-              <div
-                role="alert"
-                className="rounded-sm border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
-              >
-                {err}
-                {expired && (
-                  <Button
-                    variant="gold"
-                    className="mt-3 w-full"
-                    disabled={busy}
-                    onClick={() => void sendOtp()}
-                  >
-                    Send a new code
-                  </Button>
-                )}
-              </div>
-            )}
-            <Button
-              variant="gold"
-              size="xl"
-              className="w-full"
-              onClick={() => void verify(otp)}
-              disabled={otp.length !== 6 || busy}
-            >
-              {busy ? "Verifying…" : "Verify & continue"}
-            </Button>
-            <button
-              type="button"
-              disabled={timer > 0 || busy}
-              onClick={() => void sendOtp()}
-              className="w-full text-center text-xs font-semibold text-muted-foreground disabled:opacity-60"
-            >
-              {timer > 0 ? `Resend code in ${timer}s` : "Resend code"}
-            </button>
+      <div className="flex flex-col justify-center rounded-sm border border-border bg-card p-6 md:rounded-l-none md:p-10">
+        <div className="space-y-6">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-widest text-gold">KIVO Account</p>
+            <h1 className="mt-2 text-3xl">Log in or sign up</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              One-click instant access with your Google account. No OTP or password required.
+            </p>
           </div>
-        )}
+
+          {err && (
+            <p role="alert" className="rounded-sm border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+              {err}
+            </p>
+          )}
+
+          <Button
+            type="button"
+            variant="gold"
+            size="xl"
+            className="flex w-full items-center justify-center gap-3 font-semibold"
+            onClick={() => void handleGoogleLogin()}
+            disabled={busy}
+          >
+            <svg className="size-5" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+              />
+              <path
+                fill="currentColor"
+                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+              />
+              <path
+                fill="currentColor"
+                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+              />
+              <path
+                fill="currentColor"
+                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+              />
+            </svg>
+            {busy ? "Connecting to Google…" : "Continue with Google"}
+          </Button>
+        </div>
       </div>
     </div>
   );

@@ -7,30 +7,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { CATEGORIES } from "@/lib/products";
 import type { Category, Product, Size } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { createProductId, readProductImage } from "@/lib/product-upload";
 
 const SIZES: Size[] = ["S", "M", "L", "XL"];
-
-/** Shrinks a photo so the preview can keep it in the browser. */
-function readImage(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Couldn't read that photo"));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("That file isn't a photo"));
-      img.onload = () => {
-        const scale = Math.min(1, 800 / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.8));
-      };
-      img.src = reader.result as string;
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 export function ProductForm({ seller, onSave, submitLabel = "Publish product" }: { seller: string; onSave: (p: Product) => Promise<void> | void; submitLabel?: string }) {
   const [name, setName] = useState("");
@@ -61,7 +40,7 @@ export function ProductForm({ seller, onSave, submitLabel = "Publish product" }:
         setSaving(true);
         try {
         await onSave({
-          id: name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + Date.now().toString(36),
+          id: createProductId(name),
           name: name.trim(),
           category,
           price: p,
@@ -101,7 +80,7 @@ export function ProductForm({ seller, onSave, submitLabel = "Publish product" }:
               onChange={async (e) => {
                 const files = Array.from(e.target.files ?? []).slice(0, 4);
                 try {
-                  const urls = await Promise.all(files.map(readImage));
+                  const urls = await Promise.all(files.map(readProductImage));
                   setImages((cur) => [...cur, ...urls].slice(0, 4));
                 } catch (err) {
                   toast.error((err as Error).message);

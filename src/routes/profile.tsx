@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRight, LogOut, MapPin, Package } from "lucide-react";
@@ -27,29 +28,70 @@ function Profile() {
   const { user, ready, orders, logout, saveAddress } = useStore();
   const navigate = useNavigate();
   const [draft, setDraft] = useAddressDraft();
+  const [authUser, setAuthUser] = useState<any>(null);
+  const [checkingAuth, setCheckingAuth] = useState(true);
 
-  if (!ready) return null;
-  if (!user) {
+  useEffect(() => {
+    let active = true;
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!active) return;
+      setAuthUser(session?.user ?? null);
+      setCheckingAuth(false);
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      setAuthUser(session?.user ?? null);
+      setCheckingAuth(false);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  if (!ready || checkingAuth) {
     return (
-      <div className="mx-auto max-w-md px-4 py-24 text-center">
-        <h1 className="text-3xl">Your KIVO account</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Log in with your mobile number to see orders and track parcels.</p>
-        <Button asChild variant="gold" size="xl" className="mt-6"><Link to="/login" search={{ redirect: "/profile" }}>Log in with OTP</Link></Button>
+      <div className="mx-auto max-w-md px-4 py-24 text-center text-sm text-muted-foreground">
+        Loading your KIVO account...
       </div>
     );
   }
 
-  const mine = user.phone ? orders.filter((o) => o.address.phone === user.phone) : orders;
+  const activeUser = user || (authUser ? {
+    id: authUser.id,
+    email: authUser.email,
+    name: authUser.user_metadata?.full_name || authUser.email?.split("@")[0] || "KIVO member",
+    phone: authUser.phone || authUser.user_metadata?.phone || "",
+  } : null);
+
+  if (!activeUser) {
+    return (
+      <div className="mx-auto max-w-md px-4 py-24 text-center">
+        <h1 className="text-3xl">Your KIVO account</h1>
+        <p className="mt-2 text-sm text-muted-foreground">Log in with your email or mobile number to see orders and track parcels.</p>
+        <Button asChild variant="gold" size="xl" className="mt-6">
+          <Link to="/login" search={{ redirect: "/profile" }}>Log in with OTP</Link>
+        </Button>
+      </div>
+    );
+  }
+
+  const mine = activeUser.phone
+    ? orders.filter((o) => o.address.phone === activeUser.phone)
+    : orders;
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
       <div className="flex items-center gap-4 rounded-sm bg-ink p-5 text-ink-foreground">
         <div className="grid size-14 place-items-center rounded-full bg-gold-gradient font-display text-2xl text-gold-foreground">
-          {(user.name || "K").charAt(0).toUpperCase()}
+          {(activeUser.name || "K").charAt(0).toUpperCase()}
         </div>
         <div className="min-w-0">
-          <p className="truncate font-display text-2xl">{user.name || "KIVO member"}</p>
-          <p className="text-sm text-ink-muted">{user.email ?? `+91 ${user.phone}`}</p>
+          <p className="truncate font-display text-2xl">{activeUser.name || "KIVO member"}</p>
+          <p className="text-sm text-ink-muted">{activeUser.email ?? `+91 ${activeUser.phone}`}</p>
         </div>
       </div>
 
@@ -104,7 +146,12 @@ function Profile() {
       <Button
         variant="ghost"
         className="mt-10 w-full text-destructive hover:text-destructive"
-        onClick={() => { logout(); void supabase.auth.signOut(); toast.success("Logged out"); navigate({ to: "/" }); }}
+        onClick={async () => {
+          logout();
+          await supabase.auth.signOut();
+          toast.success("Logged out");
+          navigate({ to: "/" });
+        }}
       >
         <LogOut /> Logout
       </Button>

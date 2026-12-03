@@ -54,18 +54,28 @@ export function SiteHeader() {
               </span>
             )}
           </Link>
-          <Link
-            to={isLoggedIn ? "/profile" : "/login"}
-            search={isLoggedIn ? {} : { redirect: here.startsWith("/login") ? undefined : here }}
-            className="relative grid size-10 place-items-center rounded-full hover:bg-secondary"
-            aria-label={isLoggedIn ? "My profile" : "Log in"}
-            title={isLoggedIn ? `Profile (${user?.name || user?.email})` : "Log in"}
-          >
-            <User className="size-5" />
-            {ready && isLoggedIn && (
-              <span className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-background" />
-            )}
-          </Link>
+
+          {isLoggedIn ? (
+            <Link
+              to="/profile"
+              className="relative grid size-10 place-items-center rounded-full border border-gold/40 bg-secondary/50 hover:bg-secondary"
+              aria-label="My profile"
+              title={`Profile (${user?.name || user?.email})`}
+            >
+              <User className="size-5 text-gold" />
+              {ready && (
+                <span className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-background" />
+              )}
+            </Link>
+          ) : (
+            <Link
+              to="/login"
+              search={{ redirect: here.startsWith("/login") ? undefined : here }}
+              className="rounded-full bg-gold px-4 py-2 text-xs font-bold tracking-wide text-gold-foreground hover:opacity-90"
+            >
+              Log in
+            </Link>
+          )}
         </div>
       </div>
       <div className="px-4 pb-3 md:hidden">

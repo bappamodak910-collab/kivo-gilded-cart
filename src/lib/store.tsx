@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { supabase } from "@/integrations/supabase/client";
 import { DEFAULT_PRODUCTS, DEFAULT_PRODUCT_IMAGES } from "./products";
 import { DEFAULT_COUPONS } from "./pricing";
 import type { Address, CartItem, Coupon, Order, OrderStatus, PaymentMethod, Product, Seller, Size } from "./types";
@@ -10,7 +11,7 @@ import type { Category } from "./types";
 const STORAGE_KEY = "kivo-preview-v1";
 const GEO_ASKED_KEY = "kivo-geo-asked";
 
-export const OWNER_EMAIL = "owner@kivo.in";
+export const OWNER_EMAIL = "kivo88720@gmail.com";
 
 interface State {
   products: Product[];
@@ -115,7 +116,8 @@ function loadState(): State | null {
         return imgs ? { ...i, image: imgs[0]! } : i;
       }),
     }));
-    return { ...initialState(), ...parsed };
+    // Force adminEmail null on reload so Google Sign-In session is always verified first
+    return { ...initialState(), ...parsed, team: [OWNER_EMAIL], adminEmail: null };
   } catch {
     return null;
   }
@@ -146,6 +148,7 @@ interface StoreApi extends State {
   addAlertEmail: (email: string) => void;
   removeAlertEmail: (email: string) => void;
   adminLogin: (email: string) => boolean;
+  adminLoginWithGoogle: () => Promise<void>;
   adminLogout: () => void;
   sellerLogin: (s: Seller) => void;
   sellerLogout: () => void;
@@ -158,6 +161,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [locating, setLocating] = useState(false);
   const skipSave = useRef(false);
+
   const ensureCatalog = useCallback(async (category?: Category, _productId?: string) => {
     const rows = await loadLiveProducts(category === "new" ? undefined : category);
     setState((s) => {
@@ -170,10 +174,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let active = true;
     const saved = loadState();
     if (saved) setState(saved);
+
+    const syncAuthSession = (sessionUser: any) => {
+      if (!active) return;
+      if (sessionUser) {
+        const email = (sessionUser.email || "").trim().toLowerCase();
+        const phone = sessionUser.phone || sessionUser.user_metadata?.phone || "";
+        const name =
+          sessionUser.user_metadata?.full_name ||
+          sessionUser.user_metadata?.name ||
+          (email ? email.split("@")[0] : "KIVO Member");
+
+        const isGoogleProvider =
+          sessionUser.app_metadata?.provider === "google" ||
+          (Array.isArray(sessionUser.app_metadata?.providers) && sessionUser.app_metadata.providers.includes("google"));
+
+        const isOwnerGoogle = email === OWNER_EMAIL.toLowerCase() && isGoogleProvider;
+
+        setState((s) => ({
+          ...s,
+          user: s.user ?? { phone, name, ...(email ? { email } : {}) },
+          adminEmail: isOwnerGoogle ? email : null,
+        }));
+      }
+    };
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      syncAuthSession(session?.user ?? null);
+    });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === "SIGNED_OUT") {
+        setState((s) => ({ ...s, user: null, seller: null, adminEmail: null }));
+      } else if (session?.user) {
+        syncAuthSession(session.user);
+      }
+    });
+
     void loadLiveProducts()
       .then((rows) => { if (active) setState((s) => ({ ...s, products: rows })); })
       .catch((error: unknown) => { if (active) console.error("Live catalog unavailable; using saved catalog", error); })
       .finally(() => { if (active) setReady(true); });
+
     const onStorage = (e: StorageEvent) => {
       if (e.key !== STORAGE_KEY) return;
       const next = loadState();
@@ -185,6 +228,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     window.addEventListener("storage", onStorage);
     return () => {
       active = false;
+      subscription.unsubscribe();
       window.removeEventListener("storage", onStorage);
     };
   }, []);
@@ -196,7 +240,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const toSave = { ...state, adminEmail: null };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
     } catch {
       /* storage full: keep working in memory */
     }
@@ -223,7 +268,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // First visit: try GPS once so the pin code badge fills itself.
   useEffect(() => {
     if (!ready) return;
     if (window.localStorage.getItem(GEO_ASKED_KEY)) return;
@@ -303,7 +347,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ? { ...s.savedAddress, phone: s.savedAddress.phone || phone, name: s.savedAddress.name || name }
             : null,
         })),
-      logout: () => setState((s) => ({ ...s, user: null })),
+      logout: () => {
+        void supabase.auth.signOut();
+        setState((s) => ({ ...s, user: null, adminEmail: null }));
+      },
       saveAddress: (a) => setState((s) => ({ ...s, savedAddress: a })),
       upsertProduct: async (p) => {
         await saveProduct({ data: { ...p, category: p.category === "new" ? "t-shirts" : p.category } });
@@ -339,13 +386,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState((s) => ({ ...s, alertEmails: s.alertEmails.filter((e) => e !== email) })),
       adminLogin: (email) => {
         const clean = email.trim().toLowerCase();
-        if (!state.team.includes(clean)) return false;
+        if (clean !== OWNER_EMAIL.toLowerCase()) return false;
         setState((s) => ({ ...s, adminEmail: clean }));
         return true;
       },
-      adminLogout: () => setState((s) => ({ ...s, adminEmail: null })),
+      adminLoginWithGoogle: async () => {
+        await supabase.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            redirectTo: `${window.location.origin}/admin`,
+            queryParams: { prompt: "select_account" },
+          },
+        });
+      },
+      adminLogout: () => {
+        void supabase.auth.signOut();
+        setState((s) => ({ ...s, adminEmail: null }));
+      },
       sellerLogin: (seller) => setState((s) => ({ ...s, seller })),
-      sellerLogout: () => setState((s) => ({ ...s, seller: null })),
+      sellerLogout: () => {
+        void supabase.auth.signOut();
+        setState((s) => ({ ...s, seller: null }));
+      },
     }),
     [state, ready, locating, locate, ensureCatalog],
   );

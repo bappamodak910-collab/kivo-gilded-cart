@@ -58,7 +58,7 @@ function Login() {
     setBusy(true);
     const { error } = await supabase.auth.signInWithOtp({
       email: e,
-      options: { shouldCreateUser: true, data: { name: name.trim() } },
+      options: { shouldCreateUser: true, data: { name: name.trim(), full_name: name.trim() } },
     });
     setBusy(false);
     if (error) {
@@ -75,16 +75,34 @@ function Login() {
   const verify = async (code: string) => {
     if (code.length !== 6 || busy) return;
     setBusy(true);
-    const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: "email" });
+
+    let res = await supabase.auth.verifyOtp({ email, token: code, type: "email" });
+    if (res.error) {
+      res = await supabase.auth.verifyOtp({ email, token: code, type: "signup" });
+    }
+    if (res.error) {
+      res = await supabase.auth.verifyOtp({ email, token: code, type: "magiclink" });
+    }
+
     setBusy(false);
+    const { data, error } = res;
     if (error || !data.user) {
       const isExpired = /expired/i.test(error?.message ?? "") || error?.code === "otp_expired";
       const m = isExpired ? "This code has expired. Send a new code to continue." : "That code is wrong. Check the 6 digits in your email and try again.";
       setExpired(isExpired); setErr(m); setOtp(""); return;
     }
-    login("", name.trim() || (data.user.user_metadata?.["name"] as string | undefined) || "", email);
+
+    const displayName =
+      name.trim() ||
+      (data.user.user_metadata?.["full_name"] as string | undefined) ||
+      (data.user.user_metadata?.["name"] as string | undefined) ||
+      email.split("@")[0] ||
+      "KIVO Member";
+    const phone = data.user.phone || (data.user.user_metadata?.["phone"] as string | undefined) || "";
+
+    login(phone, displayName, email);
     toast.success("You're logged in");
-    goBack();
+    navigate({ to: redirect || "/profile" });
   };
 
   return (

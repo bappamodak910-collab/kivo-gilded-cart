@@ -13,3 +13,9 @@
 - [x] Razorpay live payments (server-priced orders in Lovable Cloud, verified payment, webhook)
 - [ ] Send new-order emails to admin alert list (waits on email domain)
 - [ ] Later: move admin products/coupons/order status, real login and Gmail/phone alerts to Lovable Cloud
+
+## Super Admin upgrade
+- [ ] Exclusive Google admin access and removal from seller sign-in
+- [ ] Live dashboard, products/approvals, orders/invoices, sellers/commissions
+- [ ] Payout ledger, banners, coupons/expiry, customer returns
+- [ ] Storefront/checkout sync, regression tests and authenticated verification

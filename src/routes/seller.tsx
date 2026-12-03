@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { LogOut, Store, Upload } from "lucide-react";
+import { Eye, EyeOff, LogOut, Pencil, Store, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,12 +8,11 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { supabase } from "@/integrations/supabase/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ProductForm } from "@/components/kivo/ProductForm";
-import { ProductQuickEdit } from "@/components/kivo/ProductQuickEdit";
 import { useServerFn } from "@tanstack/react-start";
 import { getSellerStatus, registerSeller } from "@/lib/product-admin.functions";
 import { lovable } from "@/integrations/lovable/index";
 import { setPostLoginRedirect, takePostLoginRedirect } from "@/lib/post-login";
-import { formatINR } from "@/lib/products";
+import { formatINR, type Product } from "@/lib/products";
 import { STATUS_STEPS, useStore } from "@/lib/store";
 
 export const Route = createFileRoute("/seller")({
@@ -33,7 +32,6 @@ export const Route = createFileRoute("/seller")({
 function SellerPage() {
   const { seller, ready, sellerLogin, sellerLogout } = useStore();
   const status = useServerFn(getSellerStatus);
-  // "checking" until we know who is signed in; then the verified Gmail (if any) of a non-seller.
   const [auth, setAuth] = useState<"checking" | "guest" | { email: string }>("checking");
 
   const refresh = useCallback(async () => {
@@ -189,11 +187,29 @@ function SellerSignup({ verifiedEmail, onRegistered }: { verifiedEmail?: string 
 
 function Portal() {
   const { seller, sellerLogout: exitLocal, products, orders, upsertProduct } = useStore();
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const sellerLogout = () => { exitLocal(); void supabase.auth.signOut(); };
   if (!seller) return null;
+
   const mine = products.filter((p) => p.seller === seller.name);
+  // सेलर द्वारा लिखी गई सभी यूनिक कैटेगरी निकालें
+  const sellerCategories = Array.from(new Set(mine.map((p) => p.category).filter(Boolean)));
+  const filteredMine = selectedCategory === "ALL" ? mine : mine.filter((p) => p.category === selectedCategory);
+
   const sales = orders.flatMap((o) => o.items.filter((i) => i.seller === seller.name).map((i) => ({ ...i, order: o })));
   const earned = sales.reduce((n, s) => n + s.price * s.qty, 0);
+
+  // प्रोडक्ट को List (स्टॉक 10) या Unlist (स्टॉक 0 / छिपाना) करने का फंक्शन
+  const toggleListStatus = async (p: Product) => {
+    const isListed = p.stock > 0;
+    const updatedProduct: Product = {
+      ...p,
+      stock: isListed ? 0 : 10,
+    };
+    await upsertProduct(updatedProduct);
+    toast.success(isListed ? `"${p.name}" Unlisted (Hidden from store)` : `"${p.name}" Listed (Live on store)`);
+  };
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
@@ -215,9 +231,10 @@ function Portal() {
       <Tabs defaultValue="upload" className="mt-6">
         <TabsList className="w-full">
           <TabsTrigger value="upload" className="flex-1"><Upload /> Upload</TabsTrigger>
-          <TabsTrigger value="products" className="flex-1">My products</TabsTrigger>
+          <TabsTrigger value="products" className="flex-1">My products ({mine.length})</TabsTrigger>
           <TabsTrigger value="sales" className="flex-1">Sales</TabsTrigger>
         </TabsList>
+
         <TabsContent value="upload" className="mt-5">
           <div className="rounded-sm border border-border bg-card p-5">
             <ProductForm
@@ -230,42 +247,123 @@ function Portal() {
             />
           </div>
         </TabsContent>
+
         <TabsContent value="products" className="mt-5">
-          {mine.length === 0 ? (
+          {editing ? (
+            <div className="rounded-sm border border-gold bg-card p-5">
+              <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
+                <div>
+                  <p className="eyebrow text-gold">Editing Product</p>
+                  <h3 className="font-display text-xl">{editing.name}</h3>
+                </div>
+                <Button type="button" variant="outline" size="sm" onClick={() => setEditing(null)}>
+                  <X className="size-4" /> Cancel
+                </Button>
+              </div>
+              <ProductForm
+                seller={seller.name}
+                initial={editing}
+                submitLabel="Save Changes"
+                onSave={async (updated) => {
+                  await upsertProduct({ ...updated, id: editing.id });
+                  setEditing(null);
+                  toast.success("Product updated successfully!");
+                }}
+              />
+            </div>
+          ) : mine.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nothing uploaded yet.</p>
           ) : (
-            <ul className="grid grid-cols-2 gap-3 md:grid-cols-3">
-              {mine.map((p) => (
-                <li key={p.id}>
-                  <Link to="/product/$id" params={{ id: p.id }} className="block rounded-sm border border-border bg-card p-2 hover:border-gold">
-                    <img src={p.images[0]} alt="" className="aspect-square w-full rounded-sm object-cover" />
-                    <p className="mt-2 truncate text-sm font-semibold">{p.name}</p>
-                    <p className="text-xs text-muted-foreground">{formatINR(p.price)} · {p.stock} in stock</p>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <div className="space-y-4">
+              {/* सेलर की खुद की लिखी हुई कैटेगरी फिल्टर चिप्स */}
+              {sellerCategories.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory("ALL")}
+                    className={`rounded-sm border px-3 py-1 text-xs font-semibold ${
+                      selectedCategory === "ALL"
+                        ? "border-gold bg-gold text-black"
+                        : "border-border bg-card text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    All ({mine.length})
+                  </button>
+                  {sellerCategories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat)}
+                      className={`rounded-sm border px-3 py-1 text-xs font-semibold ${
+                        selectedCategory === cat
+                          ? "border-gold bg-gold text-black"
+                          : "border-border bg-card text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <ul className="grid grid-cols-2 gap-3 md:grid-cols-3">
+                {filteredMine.map((p) => {
+                  const isListed = p.stock > 0;
+                  return (
+                    <li
+                      key={p.id}
+                      className={`flex flex-col justify-between rounded-sm border bg-card p-2 transition ${
+                        isListed ? "border-border hover:border-gold" : "border-destructive/40 opacity-75"
+                      }`}
+                    >
+                      <Link to="/product/$id" params={{ id: p.id }} className="block">
+                        <div className="relative">
+                          <img src={p.images[0]} alt="" className="aspect-square w-full rounded-sm object-cover" />
+                          <span
+                            className={`absolute top-2 right-2 rounded-sm px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              isListed ? "bg-emerald-600 text-white" : "bg-red-600 text-white"
+                            }`}
+                          >
+                            {isListed ? "Listed" : "Unlisted"}
+                          </span>
+                        </div>
+                        <p className="mt-2 truncate text-sm font-semibold">{p.name}</p>
+                        <p className="text-xs font-medium text-gold">{p.category}</p>
+                        <p className="text-xs text-muted-foreground">{formatINR(p.price)} · {p.stock} in stock</p>
+                      </Link>
+
+                      <div className="mt-3 grid grid-cols-2 gap-1.5">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="border-gold/50 px-2 text-xs font-semibold hover:bg-gold hover:text-black"
+                          onClick={() => setEditing(p)}
+                        >
+                          <Pencil className="mr-1 size-3" /> Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant={isListed ? "outline" : "gold"}
+                          size="sm"
+                          className="px-2 text-xs font-semibold"
+                          onClick={() => void toggleListStatus(p)}
+                        >
+                          {isListed ? (
+                            <>
+                              <EyeOff className="mr-1 size-3" /> Unlist
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="mr-1 size-3" /> List
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           )}
-        </TabsContent>
-        <TabsContent value="sales" className="mt-5">
-          {sales.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No sales yet. They'll show up here the moment someone orders.</p>
-          ) : (
-            <ul className="divide-y divide-border rounded-sm border border-border bg-card">
-              {sales.map((s) => (
-                <li key={s.order.id + s.productId + s.size} className="flex items-center gap-3 p-3">
-                  <img src={s.image} alt="" className="size-12 rounded-sm object-cover" />
-                  <div className="min-w-0 flex-1 text-sm">
-                    <p className="truncate font-semibold">{s.name} · {s.size} × {s.qty}</p>
-                    <p className="text-xs text-muted-foreground">#{s.order.id} · {s.order.address.city} · {STATUS_STEPS.find((x) => x.id === s.order.status)?.label}</p>
-                  </div>
-                  <span className="text-sm font-bold">{formatINR(s.price * s.qty)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </TabsContent>
-      </Tabs>
-    </div>
-  );
-}
+      

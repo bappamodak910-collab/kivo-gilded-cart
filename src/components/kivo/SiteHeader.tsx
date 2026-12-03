@@ -32,8 +32,10 @@ function SearchBox({ className }: { className?: string }) {
 }
 
 export function SiteHeader() {
-  const { cartCount, user } = useStore();
+  const { cartCount, user, ready } = useStore();
   const here = useLocation({ select: (l) => l.href });
+  const isLoggedIn = Boolean(user);
+
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur">
       <div className="bg-ink py-1.5 text-center text-[0.7rem] font-semibold tracking-[0.16em] text-ink-foreground uppercase">
@@ -53,12 +55,16 @@ export function SiteHeader() {
             )}
           </Link>
           <Link
-            to={user ? "/profile" : "/login"}
-            search={user ? {} : { redirect: here.startsWith("/login") ? undefined : here }}
-            className="grid size-10 place-items-center rounded-full hover:bg-secondary"
-            aria-label={user ? "My profile" : "Log in"}
+            to={isLoggedIn ? "/profile" : "/login"}
+            search={isLoggedIn ? {} : { redirect: here.startsWith("/login") ? undefined : here }}
+            className="relative grid size-10 place-items-center rounded-full hover:bg-secondary"
+            aria-label={isLoggedIn ? "My profile" : "Log in"}
+            title={isLoggedIn ? `Profile (${user?.name || user?.email})` : "Log in"}
           >
             <User className="size-5" />
+            {ready && isLoggedIn && (
+              <span className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-background" />
+            )}
           </Link>
         </div>
       </div>

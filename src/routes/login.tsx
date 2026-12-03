@@ -39,47 +39,49 @@ function Login() {
     }
   };
 
-  // जब Google से लॉगिन होकर यूज़र वापस आए, तो डेटा स्टोर में सेव करें
   useEffect(() => {
-    const syncGoogleUser = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user && !user) {
-        const gUser = session.user;
-        const email = gUser.email || "";
-        const displayName =
-          (gUser.user_metadata?.["full_name"] as string | undefined) ||
-          (gUser.user_metadata?.["name"] as string | undefined) ||
-          email.split("@")[0] ||
-          "KIVO Member";
-        const phone = gUser.phone || "";
+    let active = true;
 
-        login(phone, displayName, email);
-        toast.success(`Welcome, ${displayName}!`);
+    const handleUserSession = (sessionUser: {
+      email?: string;
+      phone?: string;
+      user_metadata?: Record<string, unknown>;
+    }) => {
+      if (!active) return;
+      const email = sessionUser.email || "";
+      const displayName =
+        (sessionUser.user_metadata?.["full_name"] as string | undefined) ||
+        (sessionUser.user_metadata?.["name"] as string | undefined) ||
+        email.split("@")[0] ||
+        "KIVO Member";
+      const phone = sessionUser.phone || "";
+
+      login(phone, displayName, email);
+      toast.success(`Welcome, ${displayName}!`);
+      goBack();
+    };
+
+    const syncGoogleUser = async () => {
+      if (user) {
         goBack();
-      } else if (user) {
-        goBack();
+        return;
+      }
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        handleUserSession(session.user);
       }
     };
 
     void syncGoogleUser();
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) {
-        const gUser = session.user;
-        const email = gUser.email || "";
-        const displayName =
-          (gUser.user_metadata?.["full_name"] as string | undefined) ||
-          (gUser.user_metadata?.["name"] as string | undefined) ||
-          email.split("@")[0] ||
-          "KIVO Member";
-        const phone = gUser.phone || "";
-
-        login(phone, displayName, email);
-        goBack();
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if ((event === "SIGNED_IN" || event === "INITIAL_SESSION") && session?.user) {
+        handleUserSession(session.user);
       }
     });
 
     return () => {
+      active = false;
       authListener.subscription.unsubscribe();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -95,6 +97,10 @@ function Login() {
       provider: "google",
       options: {
         redirectTo,
+        queryParams: {
+          access_type: "offline",
+          prompt: "select_account",
+        },
       },
     });
 

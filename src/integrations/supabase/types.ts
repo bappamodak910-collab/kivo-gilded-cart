@@ -22,6 +22,7 @@ export type Database = {
           type: string
           value: number
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           code: string
@@ -40,14 +41,14 @@ export type Database = {
       }
       orders: {
         Row: {
-          address: Json
+          address: NonNullable<Json>
           code: string
           coupon_code: string | null
           created_at: string
           delivery: number
           discount: number
           id: string
-          items: Json
+          items: NonNullable<Json>
           paid_at: string | null
           payment: string
           payment_status: string
@@ -57,15 +58,16 @@ export type Database = {
           total: number
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
-          address: Json
+          address: NonNullable<Json>
           code: string
           coupon_code?: string | null
           created_at?: string
           delivery?: number
           discount?: number
           id?: string
-          items: Json
+          items: NonNullable<Json>
           paid_at?: string | null
           payment: string
           payment_status?: string
@@ -76,14 +78,14 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
-          address?: Json
+          address?: NonNullable<Json>
           code?: string
           coupon_code?: string | null
           created_at?: string
           delivery?: number
           discount?: number
           id?: string
-          items?: Json
+          items?: NonNullable<Json>
           paid_at?: string | null
           payment?: string
           payment_status?: string
@@ -103,7 +105,7 @@ export type Database = {
           description: string
           fabric: string
           id: string
-          images: Json
+          images: NonNullable<Json>
           is_new: boolean
           is_trending: boolean
           mrp: number
@@ -111,10 +113,11 @@ export type Database = {
           owner_id: string | null
           price: number
           seller: string
-          sizes: Json
+          sizes: NonNullable<Json>
           stock: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           category?: string
@@ -122,7 +125,7 @@ export type Database = {
           description?: string
           fabric?: string
           id: string
-          images?: Json
+          images?: NonNullable<Json>
           is_new?: boolean
           is_trending?: boolean
           mrp?: number
@@ -130,7 +133,7 @@ export type Database = {
           owner_id?: string | null
           price: number
           seller?: string
-          sizes?: Json
+          sizes?: NonNullable<Json>
           stock?: number
           updated_at?: string
         }
@@ -141,7 +144,7 @@ export type Database = {
           description?: string
           fabric?: string
           id?: string
-          images?: Json
+          images?: NonNullable<Json>
           is_new?: boolean
           is_trending?: boolean
           mrp?: number
@@ -149,7 +152,7 @@ export type Database = {
           owner_id?: string | null
           price?: number
           seller?: string
-          sizes?: Json
+          sizes?: NonNullable<Json>
           stock?: number
           updated_at?: string
         }
@@ -161,6 +164,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]

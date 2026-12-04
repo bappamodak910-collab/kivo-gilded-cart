@@ -340,5 +340,481 @@ function Stat({
   );
 }
 
-function
+function OrdersTab() {
+  const { orders, updateOrderStatus } = useStore();
+  const [filter, setFilter] = useState<string>("all");
 
+  const filtered = useMemo(() => {
+    if (filter === "all") return orders;
+    return orders.filter((o) => o.status === filter);
+  }, [orders, filter]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          Manage customer orders and update live delivery stages.
+        </p>
+        <Select value={filter} onValueChange={setFilter}>
+          <SelectTrigger className="w-48">
+            <SelectValue placeholder="Filter status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Orders ({orders.length})</SelectItem>
+            {STATUS_STEPS.map((s) => (
+              <SelectItem key={s.key} value={s.key}>
+                {s.label}
+              </SelectItem>
+            ))}
+            <SelectItem value="cancelled">Cancelled</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="rounded-sm border border-border bg-card p-10 text-center text-sm text-muted-foreground">
+          No orders found in this view.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((order) => (
+            <div
+              key={order.id}
+              className="rounded-sm border border-border bg-card p-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-sm font-bold text-gold">
+                      #{order.id}
+                    </span>
+                    <span className="rounded-sm bg-accent px-2 py-0.5 text-[0.7rem] font-semibold uppercase">
+                      {order.paymentLabel}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm font-semibold">
+                    {order.address.name} ·{" "}
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      <Phone className="size-3" /> {order.address.phone}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                    <MapPin className="size-3 shrink-0" />
+                    {order.address.line1}, {order.address.city} -{" "}
+                    {order.address.pincode}
+                  </p>
+                </div>
+
+                <div className="flex flex-col items-end gap-2">
+                  <p className="text-lg font-bold">{formatINR(order.total)}</p>
+                  <Select
+                    value={order.status}
+                    onValueChange={(val) => {
+                      updateOrderStatus(order.id, val as OrderStatus);
+                      toast.success(`Order #${order.id} updated to ${val}`);
+                    }}
+                  >
+                    <SelectTrigger className="h-8 w-44 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {STATUS_STEPS.map((s) => (
+                        <SelectItem key={s.key} value={s.key}>
+                          {s.label}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value="cancelled">Cancelled</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="mt-3 space-y-1 text-xs">
+                {order.items.map((item, idx) => (
+                  <div
+                    key={`${order.id}-${idx}`}
+                    className="flex items-center justify-between text-muted-foreground"
+                  >
+                    <span>
+                      {item.title} ({item.size}) × {item.qty}
+                    </span>
+                    <span>{formatINR(item.price * item.qty)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProductsTab() {
+  const { products, addProduct, updateProduct, removeProduct, refreshProducts } =
+    useStore();
+  const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+    );
+  }, [products, query]);
+
+  const handleClaimOwner = async () => {
+    setClaiming(true);
+    try {
+      await claimOwner();
+      await refreshProducts();
+      toast.success("Owner access synced for KIVO products!");
+    } catch {
+      toast.error("Could not claim owner access. Try again.");
+    } finally {
+      setClaiming(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative w-full max-w-xs">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search products or category..."
+            className="pl-9"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={claiming}
+            onClick={() => void handleClaimOwner()}
+          >
+            {claiming ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <ShieldCheck className="size-4 text-gold" />
+            )}
+            Claim Owner Access
+          </Button>
+          <Button
+            variant="gold"
+            size="sm"
+            onClick={() => {
+              setEditing(null);
+              setAdding((v) => !v);
+            }}
+          >
+            {adding ? <X className="size-4" /> : <Plus className="size-4" />}
+            {adding ? "Close Form" : "Add Product"}
+          </Button>
+        </div>
+      </div>
+
+      {adding && (
+        <div className="rounded-sm border border-gold/40 bg-card p-4">
+          <h3 className="mb-3 text-base font-bold">Add New Product</h3>
+          <ProductForm
+            onSave={async (data) => {
+              await addProduct(data);
+              setAdding(false);
+              toast.success("Product added to KIVO store!");
+            }}
+            onCancel={() => setAdding(false)}
+          />
+        </div>
+      )}
+
+      {editing && (
+        <div className="rounded-sm border border-gold/40 bg-card p-4">
+          <h3 className="mb-3 text-base font-bold">
+            Edit Product: {editing.title}
+          </h3>
+          <ProductForm
+            initial={editing}
+            onSave={async (data) => {
+              await updateProduct(editing.id, data);
+              setEditing(null);
+              toast.success("Product updated!");
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        </div>
+      )}
+
+      <div className="grid gap-3 md:grid-cols-2">
+        {filtered.map((product) => (
+          <div
+            key={product.id}
+            className="flex items-center justify-between gap-3 rounded-sm border border-border bg-card p-3"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              {product.images?.[0] ? (
+                <img
+                  src={product.images[0]}
+                  alt={product.title}
+                  className="size-14 shrink-0 rounded-sm object-cover"
+                />
+              ) : (
+                <div className="flex size-14 shrink-0 items-center justify-center rounded-sm bg-muted">
+                  <Package className="size-5 text-muted-foreground" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <p className="truncate font-semibold">{product.title}</p>
+                <p className="text-xs text-muted-foreground">
+                  {product.category} · {formatINR(product.price)}
+                </p>
+                <Link
+                  to="/product/$slug"
+                  params={{ slug: product.slug }}
+                  className="text-[0.7rem] text-gold underline"
+                >
+                  View in store
+                </Link>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => {
+                  setAdding(false);
+                  setEditing(product);
+                }}
+              >
+                <Pencil className="size-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-destructive"
+                onClick={async () => {
+                  await removeProduct(product.id);
+                  toast.success("Product deleted");
+                }}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CouponsTab() {
+  const { coupons, addCoupon, toggleCoupon, removeCoupon } = useStore();
+  const [code, setCode] = useState("");
+  const [percent, setPercent] = useState("10");
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = code.trim().toUpperCase();
+    const pct = Number(percent);
+    if (!clean || pct <= 0 || pct > 90) {
+      toast.error("Enter a valid coupon code and discount (1-90%).");
+      return;
+    }
+    addCoupon({ code: clean, percentOff: pct, active: true });
+    setCode("");
+    setPercent("10");
+    toast.success(`Coupon ${clean} created!`);
+  };
+
+  return (
+    <div className="space-y-4">
+      <form
+        onSubmit={handleCreate}
+        className="flex flex-wrap items-end gap-3 rounded-sm border border-border bg-card p-4"
+      >
+        <div>
+          <label className="text-xs font-semibold">Coupon Code</label>
+          <Input
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="e.g. KIVO20"
+            className="mt-1 w-44 uppercase"
+          />
+        </div>
+        <div>
+          <label className="text-xs font-semibold">Discount (%)</label>
+          <Input
+            type="number"
+            min={1}
+            max={90}
+            value={percent}
+            onChange={(e) => setPercent(e.target.value)}
+            className="mt-1 w-28"
+          />
+        </div>
+        <Button type="submit" variant="gold">
+          <Plus className="size-4" /> Create Coupon
+        </Button>
+      </form>
+
+      <div className="space-y-2">
+        {coupons.map((c) => (
+          <div
+            key={c.code}
+            className="flex items-center justify-between rounded-sm border border-border bg-card p-3"
+          >
+            <div>
+              <p className="font-mono font-bold text-gold">{c.code}</p>
+              <p className="text-xs text-muted-foreground">
+                {c.percentOff}% OFF on checkout
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <Switch
+                checked={c.active}
+                onCheckedChange={() => toggleCoupon(c.code)}
+              />
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-destructive"
+                onClick={() => {
+                  removeCoupon(c.code);
+                  toast.success(`Removed ${c.code}`);
+                }}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PaymentsTab() {
+  const { paymentConfig, updatePaymentConfig } = useStore();
+
+  return (
+    <div className="space-y-4 rounded-sm border border-border bg-card p-5">
+      <div className="flex items-center gap-2">
+        <Wallet className="size-5 text-gold" />
+        <h3 className="text-lg font-bold">Checkout Payment Gateways</h3>
+      </div>
+
+      <div className="flex items-center justify-between border-b border-border py-3">
+        <div>
+          <p className="font-semibold">Razorpay (UPI / Cards / NetBanking)</p>
+          <p className="text-xs text-muted-foreground">
+            Accept instant online payments on KIVO checkout.
+          </p>
+        </div>
+        <Switch
+          checked={paymentConfig.razorpayEnabled}
+          onCheckedChange={(v) => {
+            updatePaymentConfig({ razorpayEnabled: v });
+            toast.success(`Razorpay ${v ? "enabled" : "disabled"}`);
+          }}
+        />
+      </div>
+
+      <div className="flex items-center justify-between py-3">
+        <div>
+          <p className="font-semibold">Cash on Delivery (COD)</p>
+          <p className="text-xs text-muted-foreground">
+            Allow customers to pay cash upon delivery.
+          </p>
+        </div>
+        <Switch
+          checked={paymentConfig.codEnabled}
+          onCheckedChange={(v) => {
+            updatePaymentConfig({ codEnabled: v });
+            toast.success(`Cash on Delivery ${v ? "enabled" : "disabled"}`);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function TeamTab() {
+  const { team, addTeamMember, removeTeamMember } = useStore();
+  const [email, setEmail] = useState("");
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = email.trim().toLowerCase();
+    if (!clean || !clean.includes("@")) {
+      toast.error("Enter a valid Gmail address.");
+      return;
+    }
+    addTeamMember(clean);
+    setEmail("");
+    toast.success(`${clean} added to Admin Team`);
+  };
+
+  return (
+    <div className="space-y-4">
+      <form
+        onSubmit={handleAdd}
+        className="flex flex-wrap items-end gap-3 rounded-sm border border-border bg-card p-4"
+      >
+        <div className="min-w-[240px] flex-1">
+          <label className="text-xs font-semibold">
+            Authorize Additional Admin Gmail
+          </label>
+          <Input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="teammate@gmail.com"
+            className="mt-1"
+          />
+        </div>
+        <Button type="submit" variant="gold">
+          <Plus className="size-4" /> Grant Access
+        </Button>
+      </form>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between rounded-sm border border-gold/40 bg-card p-3">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="size-4 text-gold" />
+            <span className="text-sm font-semibold">{ALLOWED_OWNER_EMAIL}</span>
+          </div>
+          <span className="text-xs font-bold text-gold">SUPER OWNER</span>
+        </div>
+
+        {(team || []).map((member) => (
+          <div
+            key={member}
+            className="flex items-center justify-between rounded-sm border border-border bg-card p-3"
+          >
+            <span className="text-sm">{member}</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-destructive"
+              onClick={() => {
+                removeTeamMember(member);
+                toast.success(`Removed ${member}`);
+              }}
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

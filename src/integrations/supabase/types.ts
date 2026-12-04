@@ -18,13 +18,16 @@ export type Database = {
         Row: {
           active: boolean
           code: string
+          expires_at: string | null
           min_order: number
           type: string
           value: number
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           code: string
+          expires_at?: string | null
           min_order?: number
           type: string
           value: number
@@ -32,87 +35,350 @@ export type Database = {
         Update: {
           active?: boolean
           code?: string
+          expires_at?: string | null
           min_order?: number
           type?: string
           value?: number
         }
         Relationships: []
       }
+      hero_banners: {
+        Row: {
+          active: boolean
+          created_at: string
+          cta_label: string
+          cta_link: string
+          headline: string
+          id: string
+          image_url: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          created_at?: string
+          cta_label?: string
+          cta_link?: string
+          headline: string
+          id?: string
+          image_url: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          cta_label?: string
+          cta_link?: string
+          headline?: string
+          id?: string
+          image_url?: string
+        }
+        Relationships: []
+      }
       orders: {
         Row: {
-          address: Json
+          address: NonNullable<Json>
           code: string
           coupon_code: string | null
           created_at: string
+          customer_email: string
+          delivered_at: string | null
           delivery: number
           discount: number
           id: string
-          items: Json
+          idempotency_key: string | null
+          items: NonNullable<Json>
           paid_at: string | null
           payment: string
           payment_status: string
           razorpay_order_id: string | null
           razorpay_payment_id: string | null
+          status: string
           subtotal: number
           total: number
+          user_id: string | null
         }
+        ComputedFields: never
         Insert: {
-          address: Json
+          address: NonNullable<Json>
           code: string
           coupon_code?: string | null
           created_at?: string
+          customer_email?: string
+          delivered_at?: string | null
           delivery?: number
           discount?: number
           id?: string
-          items: Json
+          idempotency_key?: string | null
+          items: NonNullable<Json>
           paid_at?: string | null
           payment: string
           payment_status?: string
           razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
+          status?: string
           subtotal: number
           total: number
+          user_id?: string | null
         }
         Update: {
-          address?: Json
+          address?: NonNullable<Json>
           code?: string
           coupon_code?: string | null
           created_at?: string
+          customer_email?: string
+          delivered_at?: string | null
           delivery?: number
           discount?: number
           id?: string
-          items?: Json
+          idempotency_key?: string | null
+          items?: NonNullable<Json>
           paid_at?: string | null
           payment?: string
           payment_status?: string
           razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
+          status?: string
           subtotal?: number
           total?: number
+          user_id?: string | null
         }
         Relationships: []
       }
       products: {
         Row: {
           active: boolean
+          approval_status: string
+          category: string
+          colors: NonNullable<Json>
+          created_at: string
+          description: string
+          fabric: string
           id: string
+          images: NonNullable<Json>
+          is_new: boolean
+          is_trending: boolean
+          mrp: number
           name: string
+          owner_id: string | null
           price: number
+          rejection_reason: string
           seller: string
+          sizes: NonNullable<Json>
+          stock: number
+          updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
+          approval_status?: string
+          category?: string
+          colors?: NonNullable<Json>
+          created_at?: string
+          description?: string
+          fabric?: string
           id: string
+          images?: NonNullable<Json>
+          is_new?: boolean
+          is_trending?: boolean
+          mrp?: number
           name: string
+          owner_id?: string | null
           price: number
+          rejection_reason?: string
           seller?: string
+          sizes?: NonNullable<Json>
+          stock?: number
+          updated_at?: string
         }
         Update: {
           active?: boolean
+          approval_status?: string
+          category?: string
+          colors?: NonNullable<Json>
+          created_at?: string
+          description?: string
+          fabric?: string
           id?: string
+          images?: NonNullable<Json>
+          is_new?: boolean
+          is_trending?: boolean
+          mrp?: number
           name?: string
+          owner_id?: string | null
           price?: number
+          rejection_reason?: string
           seller?: string
+          sizes?: NonNullable<Json>
+          stock?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      return_requests: {
+        Row: {
+          admin_note: string
+          created_at: string
+          id: string
+          order_id: string
+          reason: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          admin_note?: string
+          created_at?: string
+          id?: string
+          order_id: string
+          reason: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          admin_note?: string
+          created_at?: string
+          id?: string
+          order_id?: string
+          reason?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "return_requests_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: true
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      seller_payouts: {
+        Row: {
+          commission_amount: number
+          eligible_at: string
+          gross_amount: number
+          id: string
+          net_amount: number
+          order_id: string
+          paid_at: string | null
+          reference: string
+          seller_id: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          commission_amount: number
+          eligible_at: string
+          gross_amount: number
+          id?: string
+          net_amount: number
+          order_id: string
+          paid_at?: string | null
+          reference?: string
+          seller_id: string
+          status?: string
+        }
+        Update: {
+          commission_amount?: number
+          eligible_at?: string
+          gross_amount?: number
+          id?: string
+          net_amount?: number
+          order_id?: string
+          paid_at?: string | null
+          reference?: string
+          seller_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "seller_payouts_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "seller_payouts_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "sellers"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      sellers: {
+        Row: {
+          bank_status: string
+          commission_percent: number | null
+          created_at: string
+          email: string
+          kyc_status: string
+          phone: string
+          shop_name: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          bank_status?: string
+          commission_percent?: number | null
+          created_at?: string
+          email: string
+          kyc_status?: string
+          phone?: string
+          shop_name: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          bank_status?: string
+          commission_percent?: number | null
+          created_at?: string
+          email?: string
+          kyc_status?: string
+          phone?: string
+          shop_name?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      store_settings: {
+        Row: {
+          commission_percent: number
+          id: boolean
+          return_window_days: number
+        }
+        ComputedFields: never
+        Insert: {
+          commission_percent?: number
+          id?: boolean
+          return_window_days?: number
+        }
+        Update: {
+          commission_percent?: number
+          id?: boolean
+          return_window_days?: number
+        }
+        Relationships: []
+      }
+      user_roles: {
+        Row: {
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
         }
         Relationships: []
       }
@@ -121,10 +387,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
+      is_super_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "admin" | "seller"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -251,6 +524,8 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["admin", "seller"],
+    },
   },
 } as const

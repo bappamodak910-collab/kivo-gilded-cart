@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   Bell,
   CheckCircle2,
@@ -80,10 +80,11 @@ function Admin() {
       }
 
       const normalized = email.trim().toLowerCase();
+      const safeTeam = Array.isArray(team) ? team : [];
       const isAllowed =
         normalized === ALLOWED_OWNER_EMAIL ||
         normalized === OWNER_EMAIL.toLowerCase() ||
-        team.map((t) => t.toLowerCase()).includes(normalized);
+        safeTeam.map((t) => t.toLowerCase()).includes(normalized);
 
       if (isAllowed) {
         adminLogin(normalized);
@@ -214,10 +215,11 @@ function Panel({
   useEffect(() => {
     if (orders.length > lastCount.current) {
       const o = orders[0];
-      if (o)
+      if (o) {
         toast.success(`New order #${o.id}`, {
           description: `${o.address.name} · ${formatINR(o.total)} · ${o.paymentLabel}`,
         });
+      }
     }
     lastCount.current = orders.length;
   }, [orders]);
@@ -327,5 +329,16 @@ function Stat({
     >
       <p
         className={cn(
+          "text-[0.65rem] font-bold tracking-widest uppercase",
+          highlight ? "text-gold" : "text-muted-foreground"
+        )}
+      >
+        {label}
+      </p>
+      <p className="mt-1 truncate text-lg font-bold md:text-2xl">{value}</p>
+    </div>
+  );
+}
 
-                
+function
+

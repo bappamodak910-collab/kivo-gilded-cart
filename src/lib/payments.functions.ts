@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { orderTotals } from "./pricing";
 import type { Coupon } from "./types";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 const addressSchema = z.object({
   name: z.string().min(1).max(100),
@@ -24,8 +25,9 @@ const startSchema = z.object({
 
 /** Saves a pending order with server-computed prices and opens a Razorpay order for it. */
 export const startRazorpayPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => startSchema.parse(d))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { razorpay, razorpayEnv } = await import("./razorpay.server");
 
@@ -51,7 +53,7 @@ export const startRazorpayPayment = createServerFn({ method: "POST" })
 
     const { data: order, error: insErr } = await supabaseAdmin
       .from("orders")
-      .insert({ code, items, ...totals, coupon_code: coupon?.code ?? null, address: data.address, payment: "razorpay" })
+      .insert({ code, items, ...totals, coupon_code: coupon?.code ?? null, address: data.address, payment: "razorpay", user_id: context.userId })
       .select("*")
       .single();
     if (insErr) throw insErr;
@@ -76,9 +78,10 @@ export const startRazorpayPayment = createServerFn({ method: "POST" })
   });
 
 export const confirmRazorpayPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ orderId: z.string().uuid() }).parse(d))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const { confirmOrderPaid } = await import("./razorpay.server");
-    const order = await confirmOrderPaid(data.orderId);
+    const order = await confirmOrderPaid(data.orderId, { userId: context.userId, allowCapture: true });
     return { paid: order?.payment_status === "paid", code: order?.code ?? null };
   });

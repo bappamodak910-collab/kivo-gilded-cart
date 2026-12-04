@@ -12,6 +12,7 @@ import { useStore } from "@/lib/store";
 import type { Coupon } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useServerFn } from "@tanstack/react-start";
+import { supabase } from "@/integrations/supabase/client";
 import { confirmRazorpayPayment, startRazorpayPayment } from "@/lib/payments.functions";
 
 declare global {
@@ -123,6 +124,12 @@ function CartPage() {
   };
 
   async function payWithRazorpay() {
+    const { data: sess } = await supabase.auth.getSession();
+    if (!sess.session) {
+      toast.error("Please log in with Gmail to pay online");
+      navigate({ to: "/login", search: { redirect: "/cart" } });
+      return;
+    }
     setPaying(true);
     try {
       const ok = await loadRazorpay();

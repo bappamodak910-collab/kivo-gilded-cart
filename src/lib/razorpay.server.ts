@@ -24,11 +24,12 @@ export async function razorpay<T = any>(path: string, init: { method?: string; b
 }
 
 /** The only code that marks an order paid: reads Razorpay's own record of the order. */
-export async function confirmOrderPaid(orderId: string) {
+export async function confirmOrderPaid(orderId: string, opts: { userId?: string; allowCapture?: boolean } = {}) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data: order, error } = await supabaseAdmin.from("orders").select("*").eq("id", orderId).maybeSingle();
   if (error) throw error;
   if (!order) return null;
+  if (opts.userId !== undefined && order.user_id !== opts.userId) return null;
   if (order.payment_status === "paid" || !order.razorpay_order_id) return order;
 
   const rzp = await razorpay<{ status: string; amount_paid: number }>(`orders/${order.razorpay_order_id}`);
@@ -41,7 +42,7 @@ export async function confirmOrderPaid(orderId: string) {
   );
   paymentId = payments.items.find((p) => p.status === "captured")?.id ?? null;
 
-  if (!paid && rzp.status === "attempted") {
+  if (!paid && opts.allowCapture && rzp.status === "attempted") {
     const auth = payments.items.find((p) => p.status === "authorized");
     if (auth) {
       const cap = await razorpay<{ status: string; amount: number }>(`payments/${auth.id}/capture`, {

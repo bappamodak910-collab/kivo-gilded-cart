@@ -5,64 +5,176 @@ import type { Coupon } from "./types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 const addressSchema = z.object({
-  name: z.string().min(1).max(100),
-  phone: z.string().min(10).max(15),
-  line: z.string().min(1).max(300),
-  city: z.string().min(1).max(100),
+  name: z.string().trim().min(1).max(100),
+  phone: z.string().regex(/^[0-9]{10,15}$/),
+  line: z.string().trim().min(1).max(300),
+  city: z.string().trim().min(1).max(100),
   pincode: z.string().regex(/^[1-9][0-9]{5}$/),
   lat: z.number().optional(),
   lon: z.number().optional(),
 });
 
 const startSchema = z.object({
-  items: z
-    .array(z.object({ productId: z.string().max(100), size: z.enum(["S", "M", "L", "XL"]), qty: z.number().int().min(1).max(20) }))
-    .min(1)
-    .max(30),
-  couponCode: z.string().max(30).optional(),
+  items: z.array(
+    z.object({
+      productId: z.string().min(1).max(100),
+      size: z.enum(["S", "M", "L", "XL"]),
+      qty: z.number().int().min(1).max(20),
+    })
+  ).min(1).max(30),
+  couponCode: z.string().trim().max(30).optional(),
   address: addressSchema,
 });
 
-/** Saves a pending order with server-computed prices and opens a Razorpay order for it. */
+/**
+ * Create Razorpay payment order securely.
+ */
 export const startRazorpayPayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => startSchema.parse(d))
   .handler(async ({ data, context }) => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { razorpay, razorpayEnv } = await import("./razorpay.server");
+    const { supabaseAdmin } = await import(
+      "@/integrations/supabase/client.server"
+    );
+    const { razorpay, razorpayEnv } = await import(
+      "./razorpay.server"
+    );
 
     const ids = [...new Set(data.items.map((i) => i.productId))];
-    const { data: products, error } = await supabaseAdmin.from("products").select("*").in("id", ids).eq("active", true);
+
+    const { data: products, error } = await supabaseAdmin
+      .from("products")
+      .select("*")
+      .in("id", ids)
+      .eq("active", true);
+
     if (error) throw error;
-    const items = data.items.map((i) => {
-      const p = products.find((x) => x.id === i.productId);
-      if (!p) throw new Error("Some items in your bag can't be paid online yet. Please use Cash on Delivery.");
-      return { productId: p.id, name: p.name, size: i.size, qty: i.qty, price: p.price, seller: p.seller };
+    if (!products) throw new Error("Products unavailable");
+
+    const items = data.items.map((item) => {
+      const product = products.find(
+        (p) => p.id === item.productId
+      );
+
+      if (!product) {
+        throw new Error("Product is unavailable");
+      }
+
+      if (
+        !Number.isFinite(Number(product.price)) ||
+        Number(product.price) <= 0
+      ) {
+        throw new Error("Invalid product price");
+      }
+
+      return {
+        productId: product.id,
+        name: product.name,
+        size: item.size,
+        qty: item.qty,
+        price: Number(product.price),
+        seller: product.seller,
+      };
     });
-    const subtotal = items.reduce((n, i) => n + i.price * i.qty, 0);
+
+    const subtotal = items.reduce(
+      (total, item) => total + item.price * item.qty,
+      0
+    );
 
     let coupon: Coupon | null = null;
+
     if (data.couponCode) {
-      const { data: c } = await supabaseAdmin.from("coupons").select("*").eq("code", data.couponCode.toUpperCase()).maybeSingle();
-      if (c && c.active && subtotal >= c.min_order) {
-        coupon = { code: c.code, type: c.type as Coupon["type"], value: c.value, minOrder: c.min_order, active: c.active };
+      const { data: foundCoupon, error: couponError } =
+        await supabaseAdmin
+          .from("coupons")
+          .select("*")
+          .eq("code", data.couponCode.toUpperCase())
+          .maybeSingle();
+
+      if (couponError) throw couponError;
+
+      if (
+        foundCoupon &&
+        foundCoupon.active &&
+        subtotal >= foundCoupon.min_order
+      ) {
+        coupon = {
+          code: foundCoupon.code,
+          type: foundCoupon.type as Coupon["type"],
+          value: foundCoupon.value,
+          minOrder: foundCoupon.min_order,
+          active: foundCoupon.active,
+        };
       }
     }
+
     const totals = orderTotals(subtotal, coupon);
-    const code = "KV" + Math.floor(10300 + Math.random() * 89000) + Date.now().toString().slice(-3);
 
-    const { data: order, error: insErr } = await supabaseAdmin
-      .from("orders")
-      .insert({ code, items, ...totals, coupon_code: coupon?.code ?? null, address: data.address, payment: "razorpay", user_id: context.userId })
-      .select("*")
-      .single();
-    if (insErr) throw insErr;
+    const amountInPaise = Math.round(totals.total * 100);
 
-    const rzp = await razorpay<{ id: string; amount: number; currency: string }>("orders", {
+    if (
+      !Number.isSafeInteger(amountInPaise) ||
+      amountInPaise <= 0
+    ) {
+      throw new Error("Invalid payment amount");
+    }
+
+    const code =
+      "KV" +
+      Math.floor(10300 + Math.random() * 89000) +
+      Date.now().toString().slice(-3);
+
+    // Create Razorpay order first.
+    const rzp = await razorpay<{
+      id: string;
+      amount: number;
+      currency: string;
+    }>("orders", {
       method: "POST",
-      body: { amount: totals.total * 100, currency: "INR", receipt: code, notes: { orderId: order.id } },
+      body: {
+        amount: amountInPaise,
+        currency: "INR",
+        receipt: code,
+        notes: {
+          order_code: code,
+          user_id: context.userId,
+        },
+      },
     });
-    await supabaseAdmin.from("orders").update({ razorpay_order_id: rzp.id }).eq("id", order.id);
+
+    if (
+      !rzp.id ||
+      rzp.amount !== amountInPaise ||
+      rzp.currency !== "INR"
+    ) {
+      throw new Error("Invalid Razorpay order response");
+    }
+
+    // Save pending order in database.
+    const { data: order, error: insertError } =
+      await supabaseAdmin
+        .from("orders")
+        .insert({
+          code,
+          items,
+          ...totals,
+          coupon_code: coupon?.code ?? null,
+          address: data.address,
+          payment: "razorpay",
+          payment_status: "pending",
+          razorpay_order_id: rzp.id,
+          user_id: context.userId,
+        })
+        .select("*")
+        .single();
+
+    if (insertError) {
+      throw new Error(
+        "Payment order created, but saving the order failed. Contact support with receipt: " +
+          code
+      );
+    }
 
     return {
       orderId: order.id,
@@ -77,11 +189,61 @@ export const startRazorpayPayment = createServerFn({ method: "POST" })
     };
   });
 
-export const confirmRazorpayPayment = createServerFn({ method: "POST" })
+/**
+ * Verify and confirm Razorpay payment.
+ */
+export const confirmRazorpayPayment = createServerFn({
+  method: "POST",
+})
   .middleware([requireSupabaseAuth])
-  .validator((d: unknown) => z.object({ orderId: z.string().uuid() }).parse(d))
+  .validator((d: unknown) =>
+    z.object({
+      orderId: z.string().uuid(),
+    }).parse(d)
+  )
   .handler(async ({ data, context }) => {
-    const { confirmOrderPaid } = await import("./razorpay.server");
-    const order = await confirmOrderPaid(data.orderId, { userId: context.userId, allowCapture: true });
-    return { paid: order?.payment_status === "paid", code: order?.code ?? null };
+    const { supabaseAdmin } = await import(
+      "@/integrations/supabase/client.server"
+    );
+
+    const { confirmOrderPaid } = await import(
+      "./razorpay.server"
+    );
+
+    const { data: existingOrder, error } = await supabaseAdmin
+      .from("orders")
+      .select("id, user_id, payment_status, code, payment")
+      .eq("id", data.orderId)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (
+      !existingOrder ||
+      existingOrder.user_id !== context.userId
+    ) {
+      throw new Error("Order not found");
+    }
+
+    if (existingOrder.payment !== "razorpay") {
+      throw new Error("Invalid payment method");
+    }
+
+    if (existingOrder.payment_status === "paid") {
+      return {
+        paid: true,
+        code: existingOrder.code,
+      };
+    }
+
+    const order = await confirmOrderPaid(data.orderId, {
+      userId: context.userId,
+      allowCapture: true,
+    });
+
+    return {
+      paid: order?.payment_status === "paid",
+      code: order?.code ?? null,
+    };
   });
+

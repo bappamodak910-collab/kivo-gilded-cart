@@ -34,7 +34,20 @@ export interface Address {
   lon?: number;
 }
 
-export type OrderStatus = "placed" | "accepted" | "packed" | "out_for_delivery" | "delivered";
+export type OrderStatus =
+  | "placed"
+  | "accepted"
+  | "packed"
+  | "out_for_delivery"
+  | "delivered"
+  | "cancelled";
+
+export type RefundStatus =
+  | "not_applicable"
+  | "pending"
+  | "processing"
+  | "refunded"
+  | "failed";
 
 export interface OrderItem {
   productId: string;
@@ -59,6 +72,11 @@ export interface Order {
   status: OrderStatus;
   createdAt: string;
   address: Address;
+
+  cancellationReason?: string;
+  cancelledAt?: string;
+  refundStatus?: RefundStatus;
+  refundUpdatedAt?: string;
 }
 
 export interface Coupon {
@@ -79,7 +97,6 @@ export interface PaymentMethod {
   id: string;
   name: string;
   description: string;
-  /** "cod" settles at the door; "online" opens the provider's payment window. */
   kind: "online" | "cod";
   enabled: boolean;
   builtIn: boolean;
